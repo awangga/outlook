@@ -23,3 +23,8 @@ lxml>=5.1.0
 # - getpass
 # - logging
 # - typing
+
+# For testing
+pytest>=8.2.0
+pytest-cov>=5.0.0
+pytest-mock>=3.14.0
