@@ -9,24 +9,34 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 class MailSender:
-    """
-    Класс для отправки писем.
+    """A class for sending emails.
+
+    This class provides a high-level interface for sending individual and bulk
+    emails. It handles authentication with the SMTP server and abstracts the
+    complexities of email sending.
     """
     
     def __init__(self, username: str, password: str):
-        """
-        Инициализация и авторизация.
-        
+        """Initializes the MailSender and authorizes the user.
+
         Args:
-            username: Логин
-            password: Пароль
+            username (str): The username for the email account.
+            password (str): The password for the email account.
         """
         self.mail = OutlookClient()
         self.username = username
         self._authorize(username, password)
     
     def _authorize(self, username: str, password: str) -> None:
-        """Авторизация"""
+        """Authorizes the user on the mail server.
+
+        Args:
+            username (str): The username for the email account.
+            password (str): The password for the email account.
+
+        Raises:
+            Exception: If authorization fails.
+        """
         try:
             self.mail.login(username, password)
             logger.info(f"✅ Авторизация для отправки: {username}")
@@ -41,17 +51,16 @@ class MailSender:
         body: str,
         html: bool = False
     ) -> bool:
-        """
-        Отправка письма.
-        
+        """Sends an email.
+
         Args:
-            to: Адрес получателя
-            subject: Тема письма
-            body: Тело письма
-            html: True если body содержит HTML
-            
+            to (str): The recipient's email address.
+            subject (str): The subject of the email.
+            body (str): The body of the email.
+            html (bool): True if the body contains HTML content.
+
         Returns:
-            True если отправка успешна
+            bool: True if the email was sent successfully, False otherwise.
         """
         try:
             # Если HTML, добавляем обёртку
@@ -73,17 +82,17 @@ class MailSender:
         body: str,
         html: bool = False
     ) -> Dict[str, bool]:
-        """
-        Массовая отправка писем.
-        
+        """Sends emails to multiple recipients.
+
         Args:
-            recipients: Список получателей
-            subject: Тема
-            body: Тело
-            html: HTML формат
-            
+            recipients (List[str]): A list of recipient email addresses.
+            subject (str): The subject of the email.
+            body (str): The body of the email.
+            html (bool): True if the body contains HTML content.
+
         Returns:
-            Словарь {email: успех/неудача}
+            Dict[str, bool]: A dictionary where keys are recipient emails and values
+                             indicate whether the email was sent successfully.
         """
         results = {}
         
@@ -107,16 +116,15 @@ class MailSender:
         to: str,
         add_prefix: bool = True
     ) -> bool:
-        """
-        Пересылка письма.
-        
+        """Forwards an email.
+
         Args:
-            original_email: Словарь с данными оригинального письма
-            to: Получатель
-            add_prefix: Добавить "Fwd: " к теме
-            
+            original_email (Dict): A dictionary containing the original email's data.
+            to (str): The recipient's email address.
+            add_prefix (bool): If True, adds "Fwd: " to the subject.
+
         Returns:
-            True если успешно
+            bool: True if the email was forwarded successfully, False otherwise.
         """
         subject = original_email['subject']
         if add_prefix and not subject.startswith('Fwd:'):

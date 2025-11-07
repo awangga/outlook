@@ -18,24 +18,35 @@ logger = logging.getLogger(__name__)
 
 
 class MailCollector:
-    """
-    Класс для авторизации, сбора и обработки входящих писем.
+    """A class to authorize, collect, and process incoming emails.
+
+    This class provides a high-level interface for fetching emails from an IMAP
+    server, parsing them into a structured format, and saving them to various
+    file types like JSON or CSV. It handles authentication, folder selection,
+    and filtering of emails based on different criteria.
     """
     
     def __init__(self, username: str, password: str):
-        """
-        Инициализация и авторизация.
-        
+        """Initializes the MailCollector and authorizes the user.
+
         Args:
-            username: Логин (для owa.mos.ru - только имя без домена)
-            password: Пароль
+            username (str): The username for the email account (without domain for owa.mos.ru).
+            password (str): The password for the email account.
         """
         self.mail = OutlookClient()
         self.username = username
         self._authorize(username, password)
         
     def _authorize(self, username: str, password: str) -> None:
-        """Авторизация на почтовом сервере"""
+        """Authorizes the user on the mail server.
+
+        Args:
+            username (str): The username for the email account.
+            password (str): The password for the email account.
+
+        Raises:
+            Exception: If the authorization fails.
+        """
         try:
             self.mail.login(username, password)
             logger.info(f"✅ Успешная авторизация: {username}")
@@ -44,11 +55,13 @@ class MailCollector:
             raise
     
     def select_folder(self, folder: str = 'Inbox') -> None:
-        """
-        Выбор почтового ящика (папки).
-        
+        """Selects a mailbox folder.
+
         Args:
-            folder: Название папки ('Inbox', 'Sent Items', 'Drafts', и т.д.)
+            folder (str): The name of the folder to select (e.g., 'Inbox', 'Sent Items').
+
+        Raises:
+            Exception: If the folder selection fails.
         """
         try:
             self.mail.select(folder)
@@ -64,17 +77,16 @@ class MailCollector:
         only_unread: bool = False,
         include_headers: bool = False
     ) -> List[Dict]:
-        """
-        Получить все письма из папки.
-        
+        """Gets all emails from a specified folder.
+
         Args:
-            folder: Папка для сбора писем
-            limit: Максимальное количество писем (None = все)
-            only_unread: Только непрочитанные письма
-            include_headers: Включать ли полные заголовки писем (по умолчанию False)
-            
+            folder (str): The folder to fetch emails from.
+            limit (Optional[int]): The maximum number of emails to fetch. None means all.
+            only_unread (bool): If True, fetches only unread emails.
+            include_headers (bool): If True, includes full email headers in the result.
+
         Returns:
-            Список словарей с данными писем
+            List[Dict]: A list of dictionaries, where each dictionary represents an email.
         """
         self.select_folder(folder)
         
@@ -119,17 +131,16 @@ class MailCollector:
         only_unread: bool = False,
         include_headers: bool = False
     ) -> List[Dict]:
-        """
-        Получить письма за последние N дней.
-        
+        """Gets emails from the last N days.
+
         Args:
-            days: Количество дней назад
-            folder: Папка для сбора
-            only_unread: Только непрочитанные
-            include_headers: Включать ли полные заголовки писем (по умолчанию False)
-            
+            days (int): The number of days to look back.
+            folder (str): The folder to fetch emails from.
+            only_unread (bool): If True, fetches only unread emails.
+            include_headers (bool): If True, includes full email headers in the result.
+
         Returns:
-            Список писем
+            List[Dict]: A list of emails.
         """
         self.select_folder(folder)
         
@@ -163,19 +174,18 @@ class MailCollector:
         days: Optional[int] = None,
         include_headers: bool = False
     ) -> List[Dict]:
-        """
-        Поиск писем по паттернам.
-        
+        """Searches for emails based on patterns.
+
         Args:
-            subject_pattern: Паттерн в теме
-            body_pattern: Паттерн в теле
-            from_pattern: Паттерн в отправителе
-            folder: Папка для поиска
-            days: Искать за последние N дней (None = все)
-            include_headers: Включать ли полные заголовки писем (по умолчанию False)
-            
+            subject_pattern (str): The pattern to search for in the subject.
+            body_pattern (str): The pattern to search for in the body.
+            from_pattern (str): The pattern to search for in the sender's address.
+            folder (str): The folder to search in.
+            days (Optional[int]): Search in the last N days. None means all time.
+            include_headers (bool): If True, includes full email headers in the result.
+
         Returns:
-            Список найденных писем
+            List[Dict]: A list of found emails.
         """
         # Получаем письма
         if days:
@@ -207,7 +217,14 @@ class MailCollector:
         return filtered
 
     def _decode_mime_value(self, value: Optional[str]) -> str:
-        """Декодирует MIME-строки (например, имена вложений)."""
+        """Decodes MIME-encoded strings (e.g., attachment names).
+
+        Args:
+            value (Optional[str]): The MIME-encoded string.
+
+        Returns:
+            str: The decoded string.
+        """
         if not value:
             return ''
         decoded = decode_header(value)
@@ -223,7 +240,14 @@ class MailCollector:
         return ''.join(parts)
 
     def _parse_addresses(self, header_value: Optional[str]) -> List[Dict[str, str]]:
-        """Возвращает структурированный список адресов из заголовка."""
+        """Parses a header string into a structured list of addresses.
+
+        Args:
+            header_value (Optional[str]): The header string containing email addresses.
+
+        Returns:
+            List[Dict[str, str]]: A list of dictionaries, each representing an address.
+        """
         if not header_value:
             return []
         addresses = []
@@ -244,6 +268,14 @@ class MailCollector:
         return addresses
 
     def _decode_part_payload(self, part) -> str:
+        """Decodes the payload of an email part.
+
+        Args:
+            part: The email part.
+
+        Returns:
+            str: The decoded payload as a string.
+        """
         payload = part.get_payload(decode=True)
         charset = part.get_content_charset() or 'utf-8'
         if payload is None:
@@ -257,7 +289,14 @@ class MailCollector:
         return str(payload)
 
     def _extract_body_content(self, email_message) -> str:
-        """Возвращает тело письма, отдавая приоритет text/plain."""
+        """Extracts the body content, prioritizing plain text over HTML.
+
+        Args:
+            email_message: The email message object.
+
+        Returns:
+            str: The extracted body content.
+        """
         plain_parts: List[str] = []
         html_parts: List[str] = []
 
@@ -294,7 +333,14 @@ class MailCollector:
         return fallback.strip()
 
     def _extract_attachments(self, email_message) -> List[Dict[str, object]]:
-        """Возвращает метаданные вложений без скачивания файлов."""
+        """Extracts attachment metadata without downloading the files.
+
+        Args:
+            email_message: The email message object.
+
+        Returns:
+            List[Dict[str, object]]: A list of dictionaries, each representing an attachment.
+        """
         attachments: List[Dict[str, object]] = []
         for part in email_message.walk():
             disposition = (part.get('Content-Disposition') or '').lower()
@@ -320,9 +366,25 @@ class MailCollector:
         return attachments
 
     def _collect_headers(self, email_message) -> List[Dict[str, str]]:
+        """Collects all headers from an email message.
+
+        Args:
+            email_message: The email message object.
+
+        Returns:
+            List[Dict[str, str]]: A list of dictionaries, each representing a header.
+        """
         return [{'name': name, 'value': str(value)} for name, value in email_message.items()]
 
     def _normalize_date(self, date_raw: Optional[str]) -> Optional[datetime]:
+        """Normalizes a raw date string into a timezone-aware datetime object.
+
+        Args:
+            date_raw (Optional[str]): The raw date string from the email header.
+
+        Returns:
+            Optional[datetime]: A timezone-aware datetime object, or None if parsing fails.
+        """
         if not date_raw:
             return None
         try:
@@ -334,9 +396,17 @@ class MailCollector:
             return None
 
     def _sanitize_filename_component(self, text: str, fallback: str, max_len: int) -> str:
-        """
-        Очищает строку для использования в имени файла.
-        Поддерживает международные символы (не только русский).
+        """Sanitizes a string to be used as a filename component.
+
+        This function supports international characters.
+
+        Args:
+            text (str): The string to sanitize.
+            fallback (str): The fallback string to use if the sanitized string is empty.
+            max_len (int): The maximum length of the sanitized string.
+
+        Returns:
+            str: The sanitized string.
         """
         sanitized = (text or '').strip()
         if not sanitized:
@@ -362,7 +432,16 @@ class MailCollector:
         return sanitized[:max_len] or fallback
 
     def _build_email_filename(self, email_data: Dict) -> str:
-        """Генерирует безопасное имя файла: тема письма + дата (плюс ID для уникальности)."""
+        """Builds a safe filename for an email.
+
+        The filename is composed of the email subject, date, and a unique ID.
+
+        Args:
+            email_data (Dict): A dictionary containing email data.
+
+        Returns:
+            str: A safe filename string.
+        """
         date_source = email_data.get('date_iso') or email_data.get('date')
         if not date_source:
             date_source = datetime.now(timezone.utc).isoformat()
@@ -377,15 +456,14 @@ class MailCollector:
         return f"{subject_fragment}__{date_fragment}__{id_fragment}.json"
     
     def _parse_email(self, email_id: bytes, include_headers: bool = False) -> Dict:
-        """
-        Парсинг одного письма в словарь.
-        
+        """Parses a single email into a dictionary.
+
         Args:
-            email_id: ID письма
-            include_headers: Включать ли полные заголовки писем (по умолчанию False)
-            
+            email_id (bytes): The ID of the email to parse.
+            include_headers (bool): If True, includes full email headers in the result.
+
         Returns:
-            Словарь с данными письма
+            Dict: A dictionary containing the parsed email data.
         """
         self.mail.getEmail(email_id)
         email_message = self.mail.mailall()
@@ -437,12 +515,11 @@ class MailCollector:
         return result
     
     def save_to_json(self, emails: List[Dict], filepath: str) -> None:
-        """
-        Сохранение писем в JSON файл.
-        
+        """Saves a list of emails to a JSON file.
+
         Args:
-            emails: Список писем
-            filepath: Путь к файлу
+            emails (List[Dict]): The list of emails to save.
+            filepath (str): The path to the output JSON file.
         """
         try:
             with open(filepath, 'w', encoding='utf-8') as f:
@@ -452,7 +529,15 @@ class MailCollector:
             logger.error(f"❌ Ошибка сохранения JSON: {e}")
 
     def save_emails_as_json_files(self, emails: List[Dict], output_dir: str = 'output') -> List[Path]:
-        """Сохраняет каждое письмо в отдельный JSON-файл внутри output."""
+        """Saves each email to a separate JSON file in the specified directory.
+
+        Args:
+            emails (List[Dict]): The list of emails to save.
+            output_dir (str): The directory where the JSON files will be saved.
+
+        Returns:
+            List[Path]: A list of paths to the saved files.
+        """
         if not emails:
             logger.warning("⚠️  Нет писем для сохранения")
             return []
@@ -484,12 +569,11 @@ class MailCollector:
         return saved_files
     
     def save_to_csv(self, emails: List[Dict], filepath: str) -> None:
-        """
-        Сохранение писем в CSV файл.
-        
+        """Saves a list of emails to a CSV file.
+
         Args:
-            emails: Список писем
-            filepath: Путь к файлу
+            emails (List[Dict]): The list of emails to save.
+            filepath (str): The path to the output CSV file.
         """
         if not emails:
             logger.warning("⚠️  Нет писем для сохранения")
@@ -509,11 +593,10 @@ class MailCollector:
             logger.error(f"❌ Ошибка сохранения CSV: {e}")
     
     def print_summary(self, emails: List[Dict]) -> None:
-        """
-        Вывод краткой информации о письмах.
-        
+        """Prints a summary of the collected emails.
+
         Args:
-            emails: Список писем
+            emails (List[Dict]): A list of emails to summarize.
         """
         print(f"\n{'='*80}")
         print(f"📊 СВОДКА: Всего писем: {len(emails)}")
