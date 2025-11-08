@@ -1,24 +1,32 @@
 """
-Example: collect all emails from Inbox (last N)
-Save JSON/CSV and print summary.
+This script demonstrates how to collect the latest N emails from the Inbox,
+save them to both JSON and CSV files, and print a summary of the collected emails.
+
+This example initializes a `MailCollector` instance, fetches the last 50 emails
+from the 'Inbox' folder, prints a summary of the collected emails, and then saves
+them to `collected_emails.json` and `collected_emails.csv`.
 """
 from mail_parser.collector import MailCollector
 
 
 def run():
-    # TODO: заменить на реальные учётные данные
+    """
+    Initializes the MailCollector, collects the last 50 emails from the Inbox,
+    prints a summary, and saves the emails to JSON and CSV files.
+    """
+    # TODO: Replace with your actual credentials
     collector = MailCollector('your_email', 'your_password')
 
-    # Собираем последние 50 писем
+    # Collect the last 50 emails
     emails = collector.get_all_emails(folder='Inbox', limit=50)
 
-    # Выводим сводку
+    # Print a summary
     collector.print_summary(emails)
 
-    # Сохраняем в JSON
+    # Save to JSON
     collector.save_to_json(emails, 'collected_emails.json')
 
-    # Сохраняем в CSV
+    # Save to CSV
     collector.save_to_csv(emails, 'collected_emails.csv')
 
 

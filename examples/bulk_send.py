@@ -1,11 +1,19 @@
 """
-Example: bulk send to multiple recipients
+This script demonstrates how to send the same email to multiple recipients.
+
+This example initializes a `MailSender` instance, defines a list of recipients, and
+then calls the `send_bulk_emails` method to send the email to all of them.
+Finally, it prints the status of each email sent.
 """
 from mail_parser.sender import MailSender
 
 
 def run():
-    # TODO: заменить на реальные учётные данные
+    """
+    Initializes the MailSender, sends an email to multiple recipients,
+    and prints the results.
+    """
+    # TODO: Replace with your actual credentials
     sender = MailSender('your_email', 'your_password')
 
     recipients = [
@@ -16,11 +24,11 @@ def run():
 
     results = sender.send_bulk_emails(
         recipients=recipients,
-        subject='Массовая рассылка',
-        body='Это письмо отправлено всем получателям'
+        subject='Bulk Email',
+        body='This email was sent to all recipients'
     )
 
-    # Проверяем результаты
+    # Check the results
     for email, success in results.items():
         status = "✅" if success else "❌"
         print(f"{status} {email}")

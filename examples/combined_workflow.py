@@ -1,54 +1,65 @@
 """
-Example: combined workflow — collect stats and send an HTML report
+This script demonstrates a combined workflow of collecting email statistics and
+sending an HTML report.
+
+This example initializes a `MailCollector` to fetch all and unread emails from
+the last day. It then constructs an HTML report with these statistics and sends
+it to a specified recipient using the `MailSender`.
 """
 from mail_parser.collector import MailCollector
 from mail_parser.sender import MailSender
 from datetime import datetime
-from outlook_parser.logger import logger
+import logging
+
+logger = logging.getLogger(__name__)
 
 
 def run():
-    # TODO: заменить на реальные учётные данные
+    """
+    Initializes the MailCollector and MailSender, collects email statistics,
+    constructs an HTML report, and sends it.
+    """
+    # TODO: Replace with your actual credentials
     collector = MailCollector('your_email', 'your_password')
 
     all_emails = collector.get_emails_since(days=1, folder='Inbox')
     unread_emails = collector.get_emails_since(days=1, folder='Inbox', only_unread=True)
-# TODO: заменить на реальные учётные данные
+    # TODO: Replace with your actual credentials
     report = f"""
-    <h2>Ежедневный отчёт по почте</h2>
-    <p>Дата: {datetime.now().strftime('%d.%m.%Y %H:%M')}</p>
+    <h2>Daily Email Report</h2>
+    <p>Date: {datetime.now().strftime('%d.%m.%Y %H:%M')}</p>
 
-    <h3>Статистика:</h3>
+    <h3>Statistics:</h3>
     <ul>
-        <li>Всего писем за сутки: {len(all_emails)}</li>
-        <li>Непрочитанных: {len(unread_emails)}</li>
+        <li>Total emails in the last 24 hours: {len(all_emails)}</li>
+        <li>Unread: {len(unread_emails)}</li>
     </ul>
 
-    <h3>Последние непрочитанные:</h3>
+    <h3>Recent Unread Emails:</h3>
     <ol>
     """
 
-    for email in unread_emails[:10]:  # Первые 10
+    for email in unread_emails[:10]:  # First 10
         report += f"""
         <li>
             <strong>{email['subject']}</strong><br>
-            От: {email['from']}<br>
-            Дата: {email['date']}
+            From: {email['from']}<br>
+            Date: {email['date']}
         </li>
         """
 
     report += "</ol>"
 
-    # TODO: заменить на реальные учётные данные
+    # TODO: Replace with your actual credentials
     sender = MailSender('your_email', 'your_password')
     sender.send_email(
         to='myemail@example.com',
-        subject=f'Отчёт по почте {datetime.now().strftime("%d.%m.%Y")}',
+        subject=f'Email Report {datetime.now().strftime("%d.%m.%Y")}',
         body=report,
         html=True
     )
 
-    logger.info("✅ Отчёт отправлен")
+    logger.info("✅ Report sent")
 
 
 if __name__ == '__main__':

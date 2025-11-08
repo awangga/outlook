@@ -1,17 +1,23 @@
 """
-Example: send a single plain-text email
+This script demonstrates how to send a single plain-text email.
+
+This example initializes a `MailSender` instance and uses the `send_email`
+method to send a simple plain-text email to a specified recipient.
 """
 from mail_parser.sender import MailSender
 
 
 def run():
-    # TODO: заменить на реальные учётные данные
+    """
+    Initializes the MailSender and sends a plain-text email.
+    """
+    # TODO: Replace with your actual credentials
     sender = MailSender('your_email', 'your_password')
 
     sender.send_email(
         to='recipient@example.com',
-        subject='Тестовое письмо',
-        body='Это тестовое письмо из Python скрипта'
+        subject='Test Email',
+        body='This is a test email from a Python script'
     )
 
 
