@@ -1,0 +1,30 @@
+# Требования для outlook_parser
+# Все необходимые пакеты для работы с корпоративной почтой owa.mos.ru
+
+# Для работы с .env файлами
+python-dotenv>=1.0.0
+
+# Для работы с временными зонами (используется в fwd_zoom.py)
+pytz>=2023.3
+
+# Для парсинга HTML-писем (используется в fwd_zoom.py)
+beautifulsoup4>=4.12.0
+
+# Опционально: для более быстрого парсинга HTML
+lxml>=5.1.0
+
+# Встроенные модули Python (не требуют установки):
+# - email
+# - imaplib
+# - smtplib
+# - datetime
+# - base64
+# - re
+# - getpass
+# - logging
+# - typing
+
+# For testing
+pytest>=8.2.0
+pytest-cov>=5.0.0
+pytest-mock>=3.14.0
