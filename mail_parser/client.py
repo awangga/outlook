@@ -202,7 +202,7 @@ class OutlookClient:
         Returns:
             list: A list of read email IDs as bytes.
         """
-        r, d = self.imap.search(None, '(SINCE "'+self.date_since(days)+'")', 'SEEN')
+        r, d = self.imap.search(None, '(SINCE "'+self.since_date(days)+'")', 'SEEN')
         list = d[0].split(b' ')  # Python 3: split by bytes
         return list
 
