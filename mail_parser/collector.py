@@ -24,8 +24,12 @@ class MailCollector:
     server, parsing them into a structured format, and saving them to various
     file types like JSON or CSV. It handles authentication, folder selection,
     and filtering of emails based on different criteria.
+
+    Attributes:
+        mail (OutlookClient): An instance of the low-level Outlook client.
+        username (str): The username for the email account.
     """
-    
+
     def __init__(self, username: str, password: str):
         """Initializes the MailCollector and authorizes the user.
 
@@ -36,7 +40,7 @@ class MailCollector:
         self.mail = OutlookClient()
         self.username = username
         self._authorize(username, password)
-        
+
     def _authorize(self, username: str, password: str) -> None:
         """Authorizes the user on the mail server.
 
@@ -53,7 +57,7 @@ class MailCollector:
         except Exception as e:
             logger.error(f"❌ Ошибка авторизации: {e}")
             raise
-    
+
     def select_folder(self, folder: str = 'Inbox') -> None:
         """Selects a mailbox folder.
 
@@ -69,9 +73,9 @@ class MailCollector:
         except Exception as e:
             logger.error(f"❌ Ошибка выбора папки '{folder}': {e}")
             raise
-    
+
     def get_all_emails(
-        self, 
+        self,
         folder: str = 'Inbox',
         limit: Optional[int] = None,
         only_unread: bool = False,
@@ -80,16 +84,16 @@ class MailCollector:
         """Gets all emails from a specified folder.
 
         Args:
-            folder (str): The folder to fetch emails from.
-            limit (Optional[int]): The maximum number of emails to fetch. None means all.
-            only_unread (bool): If True, fetches only unread emails.
-            include_headers (bool): If True, includes full email headers in the result.
+            folder (str): The folder to fetch emails from. Defaults to 'Inbox'.
+            limit (Optional[int]): The maximum number of emails to fetch. If None, all emails are fetched. Defaults to None.
+            only_unread (bool): If True, fetches only unread emails. Defaults to False.
+            include_headers (bool): If True, includes full email headers in the result. Defaults to False.
 
         Returns:
             List[Dict]: A list of dictionaries, where each dictionary represents an email.
         """
         self.select_folder(folder)
-        
+
         # Получаем список ID
         if only_unread:
             email_ids = self.mail.unreadIds()
@@ -97,36 +101,36 @@ class MailCollector:
         else:
             email_ids = self.mail.allIds()
             logger.info(f"📧 Всего писем в папке '{folder}': {len(email_ids)}")
-        
+
         # Фильтруем пустые ID
         email_ids = [eid for eid in email_ids if eid and eid != b'']
-        
+
         # Ограничиваем количество
         if limit:
             email_ids = email_ids[:limit]
             logger.info(f"📊 Ограничение: обработка {limit} писем")
-        
+
         # Собираем письма
         emails = []
         for i, email_id in enumerate(email_ids, 1):
             try:
                 email_data = self._parse_email(email_id, include_headers=include_headers)
                 emails.append(email_data)
-                
+
                 if i % 10 == 0:
                     logger.info(f"⏳ Обработано {i}/{len(email_ids)} писем...")
-                    
+
             except Exception as e:
                 id_str = email_id.decode('utf-8') if isinstance(email_id, bytes) else str(email_id)
                 logger.error(f"❌ Ошибка обработки письма {id_str}: {e}")
                 continue
-        
+
         logger.info(f"✅ Собрано писем: {len(emails)}")
         return emails
-    
+
     def get_emails_since(
-        self, 
-        days: int, 
+        self,
+        days: int,
         folder: str = 'Inbox',
         only_unread: bool = False,
         include_headers: bool = False
@@ -135,25 +139,25 @@ class MailCollector:
 
         Args:
             days (int): The number of days to look back.
-            folder (str): The folder to fetch emails from.
-            only_unread (bool): If True, fetches only unread emails.
-            include_headers (bool): If True, includes full email headers in the result.
+            folder (str): The folder to fetch emails from. Defaults to 'Inbox'.
+            only_unread (bool): If True, fetches only unread emails. Defaults to False.
+            include_headers (bool): If True, includes full email headers in the result. Defaults to False.
 
         Returns:
             List[Dict]: A list of emails.
         """
         self.select_folder(folder)
-        
+
         if only_unread:
             email_ids = self.mail.unreadIdsSince(days)
             logger.info(f"📬 Непрочитанных писем за {days} дней: {len(email_ids)}")
         else:
             email_ids = self.mail.allIdsSince(days)
             logger.info(f"📧 Всего писем за {days} дней: {len(email_ids)}")
-        
+
         # Фильтруем пустые ID
         email_ids = [eid for eid in email_ids if eid and eid != b'']
-        
+
         emails = []
         for email_id in email_ids:
             try:
@@ -162,9 +166,9 @@ class MailCollector:
             except Exception as e:
                 logger.error(f"❌ Ошибка: {e}")
                 continue
-        
+
         return emails
-    
+
     def search_emails(
         self,
         subject_pattern: str = '',
@@ -177,12 +181,12 @@ class MailCollector:
         """Searches for emails based on patterns.
 
         Args:
-            subject_pattern (str): The pattern to search for in the subject.
-            body_pattern (str): The pattern to search for in the body.
-            from_pattern (str): The pattern to search for in the sender's address.
-            folder (str): The folder to search in.
-            days (Optional[int]): Search in the last N days. None means all time.
-            include_headers (bool): If True, includes full email headers in the result.
+            subject_pattern (str): The pattern to search for in the subject. Defaults to ''.
+            body_pattern (str): The pattern to search for in the body. Defaults to ''.
+            from_pattern (str): The pattern to search for in the sender's address. Defaults to ''.
+            folder (str): The folder to search in. Defaults to 'Inbox'.
+            days (Optional[int]): Search in the last N days. None means all time. Defaults to None.
+            include_headers (bool): If True, includes full email headers in the result. Defaults to False.
 
         Returns:
             List[Dict]: A list of found emails.
@@ -192,27 +196,27 @@ class MailCollector:
             emails = self.get_emails_since(days, folder, include_headers=include_headers)
         else:
             emails = self.get_all_emails(folder, include_headers=include_headers)
-        
+
         # Фильтруем
         filtered = []
         for email in emails:
             match = True
-            
+
             if subject_pattern:
                 if subject_pattern.lower() not in email['subject'].lower():
                     match = False
-            
+
             if body_pattern:
                 if body_pattern.lower() not in email['body'].lower():
                     match = False
-            
+
             if from_pattern:
                 if from_pattern.lower() not in email['from'].lower():
                     match = False
-            
+
             if match:
                 filtered.append(email)
-        
+
         logger.info(f"🔍 Найдено писем по критериям: {len(filtered)}")
         return filtered
 
@@ -254,7 +258,7 @@ class MailCollector:
         for name, email_address in getaddresses([header_value]):
             # Декодируем MIME-заголовки (=?utf-8?...?=) для корректного отображения имен
             decoded_name = self._decode_mime_value(name) if name else ''
-            
+
             display = email_address or ''
             if decoded_name and email_address:
                 display = f"{decoded_name} <{email_address}>"
@@ -353,7 +357,7 @@ class MailCollector:
             # Считаем размер закодированных данных (base64) вместо декодирования
             encoded_payload = part.get_payload(decode=False) or ''
             size_bytes = len(encoded_payload.encode('utf-8') if isinstance(encoded_payload, str) else encoded_payload)
-            
+
             attachments.append({
                 'filename': self._decode_mime_value(filename),
                 'content_type': part.get_content_type(),
@@ -411,22 +415,22 @@ class MailCollector:
         sanitized = (text or '').strip()
         if not sanitized:
             sanitized = fallback
-        
+
         # Нормализация Unicode (NFD -> NFC) для корректной обработки акцентов
         sanitized = unicodedata.normalize('NFC', sanitized)
-        
+
         # Заменяем пробелы на подчеркивания
         sanitized = re.sub(r'\s+', '_', sanitized)
-        
+
         # Более широкий whitelist: оставляем буквы (всех языков), цифры, точки, плюсы, дефисы, подчеркивания
         # Используем Unicode categories: L (letters), N (numbers)
         def is_safe_char(c):
             category = unicodedata.category(c)
             # L* - все буквы, N* - все цифры, плюс разрешённые символы
             return category.startswith('L') or category.startswith('N') or c in '._+-'
-        
+
         sanitized = ''.join(c for c in sanitized if is_safe_char(c))
-        
+
         # Убираем дефисы/подчеркивания по краям
         sanitized = sanitized.strip('_-') or fallback
         return sanitized[:max_len] or fallback
@@ -454,7 +458,7 @@ class MailCollector:
         id_fragment = self._sanitize_filename_component(str(email_data.get('id', 'id')), 'id', 24)
 
         return f"{subject_fragment}__{date_fragment}__{id_fragment}.json"
-    
+
     def _parse_email(self, email_id: bytes, include_headers: bool = False) -> Dict:
         """Parses a single email into a dictionary.
 
@@ -513,7 +517,7 @@ class MailCollector:
             result['headers'] = self._collect_headers(email_message)
 
         return result
-    
+
     def save_to_json(self, emails: List[Dict], filepath: str) -> None:
         """Saves a list of emails to a JSON file.
 
@@ -567,7 +571,7 @@ class MailCollector:
             f"💾 Сохранено {len(saved_files)} отдельных JSON-писем в каталог {output_path.resolve()}"
         )
         return saved_files
-    
+
     def save_to_csv(self, emails: List[Dict], filepath: str) -> None:
         """Saves a list of emails to a CSV file.
 
@@ -578,20 +582,20 @@ class MailCollector:
         if not emails:
             logger.warning("⚠️  Нет писем для сохранения")
             return
-        
+
         try:
             with open(filepath, 'w', encoding='utf-8', newline='') as f:
                 # Поля для CSV
                 fields = ['id', 'date', 'from', 'to', 'subject', 'body']
                 writer = csv.DictWriter(f, fieldnames=fields, extrasaction='ignore')
-                
+
                 writer.writeheader()
                 writer.writerows(emails)
-            
+
             logger.info(f"💾 Письма сохранены в CSV: {filepath}")
         except Exception as e:
             logger.error(f"❌ Ошибка сохранения CSV: {e}")
-    
+
     def print_summary(self, emails: List[Dict]) -> None:
         """Prints a summary of the collected emails.
 
@@ -601,7 +605,7 @@ class MailCollector:
         print(f"\n{'='*80}")
         print(f"📊 СВОДКА: Всего писем: {len(emails)}")
         print(f"{'='*80}\n")
-        
+
         for i, email in enumerate(emails, 1):
             print(f"{i}. [{email['date']}]")
             print(f"   От: {email['from'][:60]}")

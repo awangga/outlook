@@ -13,6 +13,14 @@ class OutlookClient:
     This class provides methods to connect to an Outlook account, send and receive
     emails, and manage mailboxes. It encapsulates the complexities of the IMAP and
     SMTP protocols, offering a simplified interface for common email operations.
+
+    Attributes:
+        username (str): The email address used for authentication.
+        password (str): The password for the email account.
+        imap (imaplib.IMAP4_SSL): The IMAP client instance.
+        smtp (smtplib.SMTP): The SMTP client instance.
+        raw_email (bytes): The raw content of the last fetched email.
+        email_message (email.message.Message): The parsed email message object.
     """
 
     def __init__(self):
@@ -41,7 +49,7 @@ class OutlookClient:
         max_attempts = 3
         while login_attempts < max_attempts:
             try:
-                self.imap = imaplib.IMAP4_SSL(config.imap_server,config.imap_port)
+                self.imap = imaplib.IMAP4_SSL(config.imap_server, config.imap_port)
                 r, d = self.imap.login(username, password)
                 if r != 'OK':
                     raise RuntimeError(f'login failed: {r}')
@@ -181,7 +189,7 @@ class OutlookClient:
         Returns:
             list: A list of email IDs as bytes.
         """
-        r, d = self.imap.search(None, '(SINCE "'+self.since_date(days)+'")', 'ALL')
+        r, d = self.imap.search(None, '(SINCE "' + self.since_date(days) + '")', 'ALL')
         list = d[0].split(b' ')  # Python 3: split by bytes
         return list
 
@@ -202,7 +210,7 @@ class OutlookClient:
         Returns:
             list: A list of read email IDs as bytes.
         """
-        r, d = self.imap.search(None, '(SINCE "'+self.date_since(days)+'")', 'SEEN')
+        r, d = self.imap.search(None, '(SINCE "' + self.since_date(days) + '")', 'SEEN')
         list = d[0].split(b' ')  # Python 3: split by bytes
         return list
 
@@ -223,7 +231,7 @@ class OutlookClient:
         Returns:
             list: A list of unread email IDs as bytes.
         """
-        r, d = self.imap.search(None, '(SINCE "'+self.since_date(days)+'")', 'UNSEEN')
+        r, d = self.imap.search(None, '(SINCE "' + self.since_date(days) + '")', 'UNSEEN')
         list = d[0].split(b' ')  # Python 3: split by bytes
         return list
 
@@ -397,22 +405,22 @@ class OutlookClient:
             for part in self.email_message.walk():
                 content_type = part.get_content_type()
                 content_disposition = str(part.get("Content-Disposition", ""))
-                
+
                 # Пропускаем вложения (attachment и inline)
                 if "attachment" in content_disposition.lower() or "inline" in content_disposition.lower():
                     continue
-                
+
                 # Дополнительная проверка: если есть filename, это вложение
                 if part.get_filename():
                     continue
-                    
+
                 # Получаем ТОЛЬКО text/plain (игнорируем text/html)
                 if content_type == "text/plain":
                     try:
                         plain_parts.append(part.get_payload(decode=True).decode('utf-8', errors='ignore'))
                     except:
                         plain_parts.append(str(part.get_payload()))
-            
+
             return '\n\n'.join(plain_parts) if plain_parts else ''
         else:
             # Для простых сообщений
@@ -420,7 +428,7 @@ class OutlookClient:
             # Если это HTML-письмо, возвращаем пустую строку (не конвертируем)
             if content_type == "text/html":
                 return ''
-            
+
             try:
                 payload = self.email_message.get_payload(decode=True)
                 if isinstance(payload, bytes):
@@ -444,27 +452,27 @@ class OutlookClient:
             for part in self.email_message.walk():
                 content_type = part.get_content_type()
                 content_disposition = str(part.get("Content-Disposition", ""))
-                
+
                 # Пропускаем вложения
                 if "attachment" in content_disposition.lower() or "inline" in content_disposition.lower():
                     continue
                 if part.get_filename():
                     continue
-                    
+
                 # Получаем ТОЛЬКО text/html
                 if content_type == "text/html":
                     try:
                         html_parts.append(part.get_payload(decode=True).decode('utf-8', errors='ignore'))
                     except:
                         html_parts.append(str(part.get_payload()))
-            
+
             return '\n\n'.join(html_parts) if html_parts else ''
         else:
             # Для простых сообщений
             content_type = self.email_message.get_content_type()
             if content_type != "text/html":
                 return ''
-            
+
             try:
                 payload = self.email_message.get_payload(decode=True)
                 if isinstance(payload, bytes):
@@ -555,7 +563,7 @@ class OutlookClient:
         return self.email_message['Reply-To']
 
     def mailall(self):
-        """Retrieubs the entire email message object.
+        """Retrieves the entire email message object.
 
         Returns:
             email.message.Message: The complete email message object.
