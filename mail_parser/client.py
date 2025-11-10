@@ -3,8 +3,19 @@ import imaplib
 import smtplib
 import datetime
 import email.mime.multipart
-import config
+import email.mime.text
+from email.message import EmailMessage
+from contextlib import contextmanager
 import base64
+try:  # Prefer absolute import when available (installed package scenario)
+    from outlook_parser import config  # type: ignore
+    from outlook_parser.utils.logger import get_logger  # type: ignore
+except ImportError:  # pragma: no cover - fallback for local execution/tests
+    import config  # type: ignore
+    from utils.logger import get_logger  # type: ignore
+
+
+logger = get_logger(__name__)
 
 
 class OutlookClient:
@@ -25,6 +36,54 @@ class OutlookClient:
         # self.imap = imaplib.IMAP4_SSL('imap-mail.outlook.com')
         # self.smtp = smtplib.SMTP('smtp-mail.outlook.com')
 
+    @contextmanager
+    def _smtp_connection(self):
+        smtp = smtplib.SMTP(config.smtp_server, config.smtp_port)
+        try:
+            smtp.ehlo()
+            smtp.starttls()
+            smtp.login(self.username, self.password)
+            yield smtp
+        finally:
+            try:
+                smtp.quit()
+            except Exception:
+                logger.debug("SMTP quit failed", exc_info=True)
+
+    def _ensure_ok(self, status, command, response=None, allowed_statuses=(
+        'OK',
+    )):
+        if status not in allowed_statuses:
+            raise RuntimeError(f"{command} failed: {status} {response or ''}")
+
+    def _parse_id_list(self, data):
+        if not data:
+            return []
+        raw = data[0]
+        if not raw:
+            return []
+        return [item for item in raw.split() if item]
+
+    def _normalize_uid(self, uid):
+        if isinstance(uid, bytes):
+            return uid
+        return str(uid).encode('utf-8')
+
+    def _search_uids(self, *criteria):
+        if not criteria:
+            criteria = ('ALL',)
+        status, data = self.imap.uid('SEARCH', None, *criteria)
+        self._ensure_ok(status, 'UID SEARCH', data)
+        return self._parse_id_list(data)
+
+    def _fetch_email_by_uid(self, uid):
+        uid_bytes = self._normalize_uid(uid)
+        status, data = self.imap.uid('FETCH', uid_bytes, '(RFC822)')
+        self._ensure_ok(status, 'UID FETCH', data)
+        if not data or not isinstance(data[0], tuple):
+            raise RuntimeError('Empty FETCH response')
+        return data[0][1]
+
     def login(self, username, password):
         """Logs into the Outlook account using IMAP.
 
@@ -41,18 +100,17 @@ class OutlookClient:
         max_attempts = 3
         while login_attempts < max_attempts:
             try:
-                self.imap = imaplib.IMAP4_SSL(config.imap_server,config.imap_port)
+                self.imap = imaplib.IMAP4_SSL(config.imap_server, config.imap_port)
                 r, d = self.imap.login(username, password)
-                if r != 'OK':
-                    raise RuntimeError(f'login failed: {r}')
-                print(" > Signed in as %s" % self.username, d)
+                self._ensure_ok(r, 'IMAP LOGIN', d)
+                logger.info("Signed in as %s %s", self.username, d)
                 return
             except Exception as err:
-                print(" > Sign in error: %s" % str(err))
+                logger.warning("Sign in error: %s", err)
                 login_attempts = login_attempts + 1
                 if login_attempts < max_attempts:
                     continue
-                # Больше не используем assert - выбрасываем реальное исключение
+                # No longer rely on assert; raise a real exception instead.
                 raise RuntimeError(f'Login failed after {max_attempts} attempts') from err
 
     def sendEmailMIME(self, recipient, subject, message):
@@ -68,17 +126,14 @@ class OutlookClient:
         msg['from'] = self.username
         msg['subject'] = subject
         msg.add_header('reply-to', self.username)
-        # headers = "\r\n".join(["from: " + "sms@kitaklik.com","subject: " + subject,"to: " + recipient,"mime-version: 1.0","content-type: text/html"])
-        # content = headers + "\r\n\r\n" + message
+        msg.attach(email.mime.text.MIMEText(message or '', 'html', 'utf-8'))
+
         try:
-            self.smtp = smtplib.SMTP(config.smtp_server, config.smtp_port)
-            self.smtp.ehlo()
-            self.smtp.starttls()
-            self.smtp.login(self.username, self.password)
-            self.smtp.sendmail(msg['from'], [msg['to']], msg.as_string())
-            print("   email replied")
+            with self._smtp_connection() as smtp:
+                smtp.sendmail(msg['from'], [msg['to']], msg.as_string())
+            logger.info("Email replied to %s", recipient)
         except smtplib.SMTPException:
-            print("Error: unable to send email")
+            logger.exception("Unable to send email to %s via MIME", recipient)
 
     def sendEmail(self, recipient, subject, message):
         """Sends a plain text email.
@@ -91,26 +146,23 @@ class OutlookClient:
         Raises:
             Exception: If sending the email fails after multiple attempts.
         """
-        headers = "\r\n".join([
-            "from: " + self.username,
-            "subject: " + subject,
-            "to: " + recipient,
-            "mime-version: 1.0",
-            "content-type: text/html"
-        ])
-        content = headers + "\r\n\r\n" + message
+        message = message or ''
+        msg = EmailMessage()
+        msg['From'] = self.username
+        msg['To'] = recipient
+        msg['Subject'] = subject
+        msg['Reply-To'] = self.username
+        msg.set_content('This message contains HTML content. Please view it in an HTML-capable client.')
+        msg.add_alternative(message, subtype='html')
         attempts = 0
         while True:
             try:
-                self.smtp = smtplib.SMTP(config.smtp_server, config.smtp_port)
-                self.smtp.ehlo()
-                self.smtp.starttls()
-                self.smtp.login(self.username, self.password)
-                self.smtp.sendmail(self.username, recipient, content)
-                print("   email sent.")
+                with self._smtp_connection() as smtp:
+                    smtp.send_message(msg)
+                logger.info("Email sent to %s", recipient)
                 return
             except Exception as err:
-                print("   Sending email failed: %s" % str(err))
+                logger.warning("Sending email to %s failed: %s", recipient, err)
                 attempts = attempts + 1
                 if attempts < 3:
                     continue
@@ -122,8 +174,9 @@ class OutlookClient:
         Returns:
             tuple: A tuple containing the server response and a list of mailboxes.
         """
-        # self.login()
-        return self.imap.list()
+        status, data = self.imap.list()
+        self._ensure_ok(status, 'LIST', data)
+        return data
 
     def select(self, str):
         """Selects a mailbox.
@@ -134,7 +187,9 @@ class OutlookClient:
         Returns:
             tuple: A tuple containing the server response and data.
         """
-        return self.imap.select(str)
+        status, data = self.imap.select(str)
+        self._ensure_ok(status, f'SELECT {str}', data)
+        return data
 
     def inbox(self):
         """Selects the Inbox mailbox.
@@ -142,7 +197,7 @@ class OutlookClient:
         Returns:
             tuple: The result of the select command for the "Inbox" mailbox.
         """
-        return self.imap.select("Inbox")
+        return self.select("Inbox")
 
     def junk(self):
         """Selects the Junk mailbox.
@@ -150,7 +205,7 @@ class OutlookClient:
         Returns:
             tuple: The result of the select command for the "Junk" mailbox.
         """
-        return self.imap.select("Junk")
+        return self.select("Junk")
 
     def logout(self):
         """Logs out from the IMAP server.
@@ -158,7 +213,9 @@ class OutlookClient:
         Returns:
             tuple: The server's response to the logout command.
         """
-        return self.imap.logout()
+        status, data = self.imap.logout()
+        self._ensure_ok(status, 'LOGOUT', data, allowed_statuses=('BYE', 'OK'))
+        return data
 
     def since_date(self, days):
         """Calculates the date 'days' ago from now.
@@ -181,9 +238,7 @@ class OutlookClient:
         Returns:
             list: A list of email IDs as bytes.
         """
-        r, d = self.imap.search(None, '(SINCE "'+self.since_date(days)+'")', 'ALL')
-        list = d[0].split(b' ')  # Python 3: split by bytes
-        return list
+        return self._search_uids('SINCE', self.since_date(days))
 
     def allIdsToday(self):
         """Retrieves all email IDs from today.
@@ -202,9 +257,7 @@ class OutlookClient:
         Returns:
             list: A list of read email IDs as bytes.
         """
-        r, d = self.imap.search(None, '(SINCE "'+self.date_since(days)+'")', 'SEEN')
-        list = d[0].split(b' ')  # Python 3: split by bytes
-        return list
+        return self._search_uids('SINCE', self.since_date(days), 'SEEN')
 
     def readIdsToday(self):
         """Retrieves IDs of read emails from today.
@@ -223,9 +276,7 @@ class OutlookClient:
         Returns:
             list: A list of unread email IDs as bytes.
         """
-        r, d = self.imap.search(None, '(SINCE "'+self.since_date(days)+'")', 'UNSEEN')
-        list = d[0].split(b' ')  # Python 3: split by bytes
-        return list
+        return self._search_uids('SINCE', self.since_date(days), 'UNSEEN')
 
     def unreadIdsToday(self):
         """Retrieves IDs of unread emails from today.
@@ -241,9 +292,11 @@ class OutlookClient:
         Returns:
             list: A list of all email IDs as bytes.
         """
-        r, d = self.imap.search(None, "ALL")
-        list = d[0].split(b' ')  # Python 3: split by bytes
-        return list
+        return self._search_uids('ALL')
+
+    def searchIds(self, *criteria):
+        """Runs an arbitrary UID SEARCH with given criteria."""
+        return self._search_uids(*criteria)
 
     def readIds(self):
         """Retrieves all read email IDs in the currently selected mailbox.
@@ -251,9 +304,7 @@ class OutlookClient:
         Returns:
             list: A list of read email IDs as bytes.
         """
-        r, d = self.imap.search(None, "SEEN")
-        list = d[0].split(b' ')  # Python 3: split by bytes
-        return list
+        return self._search_uids('SEEN')
 
     def unreadIds(self):
         """Retrieves all unread email IDs in the currently selected mailbox.
@@ -261,9 +312,7 @@ class OutlookClient:
         Returns:
             list: A list of unread email IDs as bytes.
         """
-        r, d = self.imap.search(None, "UNSEEN")
-        list = d[0].split(b' ')  # Python 3: split by bytes
-        return list
+        return self._search_uids('UNSEEN')
 
     def hasUnread(self):
         """Checks if there are any unread emails.
@@ -271,9 +320,7 @@ class OutlookClient:
         Returns:
             bool: True if there are unread emails, False otherwise.
         """
-        list = self.unreadIds()
-        # Python 3: compare with bytes
-        return list != [b'']
+        return bool(self.unreadIds())
 
     def getIdswithWord(self, ids, word):
         """Filters email IDs by a word present in the email body.
@@ -301,10 +348,11 @@ class OutlookClient:
         Returns:
             email.message.Message: An email message object.
         """
-        r, d = self.imap.fetch(id, "(RFC822)")
-        self.raw_email = d[0][1]
+        uid_bytes = self._normalize_uid(id)
+        self.raw_email = self._fetch_email_by_uid(uid_bytes)
         # Python 3: use message_from_bytes instead of message_from_string
         self.email_message = email.message_from_bytes(self.raw_email)
+        self.last_uid = uid_bytes
         return self.email_message
 
     def unread(self):
@@ -313,8 +361,10 @@ class OutlookClient:
         Returns:
             email.message.Message: The latest unread email message object.
         """
-        list = self.unreadIds()
-        latest_id = list[-1]
+        ids = self.unreadIds()
+        if not ids:
+            return None
+        latest_id = ids[-1]
         return self.getEmail(latest_id)
 
     def read(self):
@@ -323,8 +373,10 @@ class OutlookClient:
         Returns:
             email.message.Message: The latest read email message object.
         """
-        list = self.readIds()
-        latest_id = list[-1]
+        ids = self.readIds()
+        if not ids:
+            return None
+        latest_id = ids[-1]
         return self.getEmail(latest_id)
 
     def readToday(self):
@@ -333,8 +385,10 @@ class OutlookClient:
         Returns:
             email.message.Message: The latest read email message object from today.
         """
-        list = self.readIdsToday()
-        latest_id = list[-1]
+        ids = self.readIdsToday()
+        if not ids:
+            return None
+        latest_id = ids[-1]
         return self.getEmail(latest_id)
 
     def unreadToday(self):
@@ -343,8 +397,10 @@ class OutlookClient:
         Returns:
             email.message.Message: The latest unread email message object from today.
         """
-        list = self.unreadIdsToday()
-        latest_id = list[-1]
+        ids = self.unreadIdsToday()
+        if not ids:
+            return None
+        latest_id = ids[-1]
         return self.getEmail(latest_id)
 
     def readOnly(self, folder):
@@ -356,7 +412,9 @@ class OutlookClient:
         Returns:
             tuple: The server's response.
         """
-        return self.imap.select(folder, readonly=True)
+        status, data = self.imap.select(folder, readonly=True)
+        self._ensure_ok(status, f'SELECT {folder} READONLY', data)
+        return data
 
     def writeEnable(self, folder):
         """Selects a mailbox in read-write mode.
@@ -367,7 +425,9 @@ class OutlookClient:
         Returns:
             tuple: The server's response.
         """
-        return self.imap.select(folder, readonly=False)
+        status, data = self.imap.select(folder, readonly=False)
+        self._ensure_ok(status, f'SELECT {folder} READWRITE', data)
+        return data
 
     def rawRead(self):
         """Fetches the raw content of the latest read email.
@@ -375,11 +435,13 @@ class OutlookClient:
         Returns:
             bytes: The raw email content.
         """
-        list = self.readIds()
-        latest_id = list[-1]
-        r, d = self.imap.fetch(latest_id, "(RFC822)")
-        self.raw_email = d[0][1]
-        return self.raw_email
+        ids = self.readIds()
+        if not ids:
+            return b''
+        latest_id = ids[-1]
+        raw = self._fetch_email_by_uid(latest_id)
+        self.raw_email = raw
+        return raw
 
     def mailbody(self):
         """Extracts and decodes the plain text body of an email.
@@ -392,21 +454,21 @@ class OutlookClient:
                  part is found, it returns an empty string.
         """
         if self.email_message.is_multipart():
-            # Для multipart сообщений собираем ТОЛЬКО text/plain части
+            # For multipart messages gather ONLY text/plain parts.
             plain_parts = []
             for part in self.email_message.walk():
                 content_type = part.get_content_type()
                 content_disposition = str(part.get("Content-Disposition", ""))
                 
-                # Пропускаем вложения (attachment и inline)
+                # Skip attachments (attachment and inline dispositions).
                 if "attachment" in content_disposition.lower() or "inline" in content_disposition.lower():
                     continue
                 
-                # Дополнительная проверка: если есть filename, это вложение
+                # Extra guard: any part with filename should be treated as an attachment.
                 if part.get_filename():
                     continue
                     
-                # Получаем ТОЛЬКО text/plain (игнорируем text/html)
+                # Capture ONLY text/plain segments (ignore text/html).
                 if content_type == "text/plain":
                     try:
                         plain_parts.append(part.get_payload(decode=True).decode('utf-8', errors='ignore'))
@@ -415,9 +477,9 @@ class OutlookClient:
             
             return '\n\n'.join(plain_parts) if plain_parts else ''
         else:
-            # Для простых сообщений
+            # For single-part messages, inspect the payload directly.
             content_type = self.email_message.get_content_type()
-            # Если это HTML-письмо, возвращаем пустую строку (не конвертируем)
+            # If the content is HTML, return an empty string rather than converting it.
             if content_type == "text/html":
                 return ''
             
@@ -439,19 +501,19 @@ class OutlookClient:
                  if no HTML part is found.
         """
         if self.email_message.is_multipart():
-            # Собираем ТОЛЬКО text/html части
+            # Collect ONLY text/html parts.
             html_parts = []
             for part in self.email_message.walk():
                 content_type = part.get_content_type()
                 content_disposition = str(part.get("Content-Disposition", ""))
                 
-                # Пропускаем вложения
+                # Skip attachments entirely.
                 if "attachment" in content_disposition.lower() or "inline" in content_disposition.lower():
                     continue
                 if part.get_filename():
                     continue
                     
-                # Получаем ТОЛЬКО text/html
+                # Collect ONLY text/html segments.
                 if content_type == "text/html":
                     try:
                         html_parts.append(part.get_payload(decode=True).decode('utf-8', errors='ignore'))
@@ -460,7 +522,7 @@ class OutlookClient:
             
             return '\n\n'.join(html_parts) if html_parts else ''
         else:
-            # Для простых сообщений
+            # For simple single-part messages.
             content_type = self.email_message.get_content_type()
             if content_type != "text/html":
                 return ''
@@ -562,7 +624,7 @@ class OutlookClient:
         """
         return self.email_message
 
-    # DEPRECATED: mailbodydecoded() пытается декодировать base64 из обычного текста
-    # и почти всегда вызывает исключение. Используйте mailbody() напрямую.
+    # DEPRECATED: mailbodydecoded() tries to base64-decode regular text
+    # and almost always raises an exception. Use mailbody() directly instead.
     # def mailbodydecoded(self):
     #     return base64.urlsafe_b64decode(self.mailbody())

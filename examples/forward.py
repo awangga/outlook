@@ -1,14 +1,18 @@
 """
 Example: forward matching emails to another recipient
+
+Searches for recent emails that match a subject pattern and forwards them
+to a specified recipient. Replace credentials and recipient address before
+using in production.
 """
 from mail_parser.collector import MailCollector
 from mail_parser.sender import MailSender
 
 
 def run():
-    # TODO: заменить на реальные учётные данные
+    # TODO: replace with real credentials
     collector = MailCollector('your_email', 'your_password')
-    emails = collector.search_emails(subject_pattern='важно', days=3)
+    emails = collector.search_emails(subject_pattern='important', days=3)
 
     sender = MailSender('your_email', 'your_password')
 

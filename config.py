@@ -12,8 +12,12 @@ from typing import Optional
 from dotenv import load_dotenv
 
 
+BASE_DIR = Path(__file__).resolve().parent
+ENV_PATH = BASE_DIR / ".env"
+if not ENV_PATH.exists():
+    # Fall back to the project root (one directory up) when installed as a package.
+    ENV_PATH = BASE_DIR.parent / ".env"
 
-ENV_PATH = Path(".env")
 load_dotenv(ENV_PATH if ENV_PATH.exists() else None, override=False)
 
 # Reading environment variables

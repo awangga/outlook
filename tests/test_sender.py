@@ -1,10 +1,10 @@
 import pytest
 from unittest.mock import patch, MagicMock
-from mail_parser.sender import MailSender
+from outlook_parser.mail_parser.sender import MailSender
 
 @pytest.fixture
 def mail_sender():
-    with patch('mail_parser.sender.OutlookClient') as mock_client_class:
+    with patch('outlook_parser.mail_parser.sender.OutlookClient') as mock_client_class:
         mock_client_instance = MagicMock()
         mock_client_class.return_value = mock_client_instance
         sender = MailSender(username='user', password='password')
@@ -27,8 +27,15 @@ def test_forward_email(mail_sender):
         'body': 'This is the original body.'
     }
     mail_sender.forward_email(original_email, 'forward@recipient.com')
+    expected_body = (
+        "\n---------- Forwarded ----------\n"
+        "From: original@sender.com\n"
+        "Date: 2023-01-01\n"
+        "Subject: Original Subject\n\n"
+        "This is the original body.\n"
+    )
     mail_sender.mail.sendEmail.assert_called_with(
         'forward@recipient.com',
         'Fwd: Original Subject',
-        '\n---------- Переслано ----------\nОт: original@sender.com\nДата: 2023-01-01\nТема: Original Subject\n\nThis is the original body.\n'
+        expected_body,
     )

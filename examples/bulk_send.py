@@ -1,11 +1,19 @@
 """
 Example: bulk send to multiple recipients
+
+This example shows how to send the same message to multiple recipients using
+the project's MailSender. Replace the placeholder credentials before running.
 """
 from mail_parser.sender import MailSender
 
+try:
+    from outlook_parser.utils.logger import log_message  # type: ignore
+except ImportError:  # pragma: no cover
+    from utils.logger import log_message  # type: ignore
+
 
 def run():
-    # TODO: заменить на реальные учётные данные
+    # TODO: replace with real credentials
     sender = MailSender('your_email', 'your_password')
 
     recipients = [
@@ -16,14 +24,14 @@ def run():
 
     results = sender.send_bulk_emails(
         recipients=recipients,
-        subject='Массовая рассылка',
-        body='Это письмо отправлено всем получателям'
+        subject='Bulk mailing',
+        body='This message is sent to all recipients'
     )
 
-    # Проверяем результаты
+    # Check and log results
     for email, success in results.items():
         status = "✅" if success else "❌"
-        print(f"{status} {email}")
+        log_message(f"{status} {email}")
 
 
 if __name__ == '__main__':

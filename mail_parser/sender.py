@@ -1,12 +1,12 @@
 from .client import OutlookClient
-import logging
 from typing import Dict, List
 
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(levelname)s - %(message)s'
-)
-logger = logging.getLogger(__name__)
+try:
+    from outlook_parser.utils.logger import get_logger  # type: ignore
+except ImportError:  # pragma: no cover
+    from utils.logger import get_logger  # type: ignore
+
+logger = get_logger(__name__)
 
 class MailSender:
     """A class for sending emails.
@@ -39,9 +39,9 @@ class MailSender:
         """
         try:
             self.mail.login(username, password)
-            logger.info(f"✅ Авторизация для отправки: {username}")
+            logger.info(f"✅ Authorized for sending: {username}")
         except Exception as e:
-            logger.error(f"❌ Ошибка авторизации: {e}")
+            logger.error(f"❌ Authorization error: {e}")
             raise
     
     def send_email(
@@ -63,16 +63,16 @@ class MailSender:
             bool: True if the email was sent successfully, False otherwise.
         """
         try:
-            # Если HTML, добавляем обёртку
+            # Add a minimal HTML wrapper when needed.
             if html and not body.startswith('<html'):
                 body = f"<html><body>{body}</body></html>"
             
             self.mail.sendEmail(to, subject, body)
-            logger.info(f"✅ Письмо отправлено: {to}")
+            logger.info(f"✅ Email sent: {to}")
             return True
             
         except Exception as e:
-            logger.error(f"❌ Ошибка отправки письма {to}: {e}")
+            logger.error(f"❌ Send error for {to}: {e}")
             return False
     
     def send_bulk_emails(
@@ -96,17 +96,17 @@ class MailSender:
         """
         results = {}
         
-        logger.info(f"📤 Начало массовой рассылки: {len(recipients)} получателей")
+        logger.info(f"📤 Bulk send started: {len(recipients)} recipients")
         
         for i, recipient in enumerate(recipients, 1):
             success = self.send_email(recipient, subject, body, html)
             results[recipient] = success
             
             if i % 10 == 0:
-                logger.info(f"⏳ Отправлено {i}/{len(recipients)} писем...")
-        
+                logger.info(f"⏳ Sent {i}/{len(recipients)} emails...")
+
         success_count = sum(results.values())
-        logger.info(f"✅ Успешно отправлено: {success_count}/{len(recipients)}")
+        logger.info(f"✅ Delivered successfully: {success_count}/{len(recipients)}")
         
         return results
     
@@ -130,12 +130,12 @@ class MailSender:
         if add_prefix and not subject.startswith('Fwd:'):
             subject = f"Fwd: {subject}"
         
-        # Формируем тело с информацией об оригинале
+        # Build a body that captures context from the original message.
         body = f"""
----------- Переслано ----------
-От: {original_email['from']}
-Дата: {original_email['date']}
-Тема: {original_email['subject']}
+---------- Forwarded ----------
+From: {original_email['from']}
+Date: {original_email['date']}
+Subject: {original_email['subject']}
 
 {original_email['body']}
 """

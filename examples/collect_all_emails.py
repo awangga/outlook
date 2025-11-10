@@ -1,24 +1,27 @@
 """
 Example: collect all emails from Inbox (last N)
-Save JSON/CSV and print summary.
+
+This script demonstrates collecting recent emails, printing a summary, and
+saving results to JSON and CSV files. Replace the placeholder credentials
+before running.
 """
 from mail_parser.collector import MailCollector
 
 
 def run():
-    # TODO: заменить на реальные учётные данные
+    # TODO: replace with real credentials
     collector = MailCollector('your_email', 'your_password')
 
-    # Собираем последние 50 писем
+    # Collect the last 50 emails
     emails = collector.get_all_emails(folder='Inbox', limit=50)
 
-    # Выводим сводку
+    # Print a summary
     collector.print_summary(emails)
 
-    # Сохраняем в JSON
+    # Save to JSON
     collector.save_to_json(emails, 'collected_emails.json')
 
-    # Сохраняем в CSV
+    # Save to CSV
     collector.save_to_csv(emails, 'collected_emails.csv')
 
 

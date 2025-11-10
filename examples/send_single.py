@@ -1,17 +1,19 @@
 """
 Example: send a single plain-text email
+
+Simple example showing how to send a one-off plain-text message.
 """
 from mail_parser.sender import MailSender
 
 
 def run():
-    # TODO: заменить на реальные учётные данные
+    # TODO: replace with real credentials
     sender = MailSender('your_email', 'your_password')
 
     sender.send_email(
         to='recipient@example.com',
-        subject='Тестовое письмо',
-        body='Это тестовое письмо из Python скрипта'
+        subject='Test email',
+        body='This is a test email from a Python script'
     )
 
 

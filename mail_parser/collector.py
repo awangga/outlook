@@ -1,7 +1,6 @@
 from .client import OutlookClient
 import json
 import csv
-import logging
 import re
 from datetime import datetime, timedelta, timezone
 from email.header import decode_header
@@ -10,11 +9,12 @@ from pathlib import Path
 from typing import Dict, List, Optional
 import unicodedata
 
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(levelname)s - %(message)s'
-)
-logger = logging.getLogger(__name__)
+try:
+    from outlook_parser.utils.logger import get_logger  # type: ignore
+except ImportError:  # pragma: no cover
+    from utils.logger import get_logger  # type: ignore
+
+logger = get_logger(__name__)
 
 
 class MailCollector:
@@ -49,9 +49,9 @@ class MailCollector:
         """
         try:
             self.mail.login(username, password)
-            logger.info(f"✅ Успешная авторизация: {username}")
+            logger.info(f"✅ Authorization successful: {username}")
         except Exception as e:
-            logger.error(f"❌ Ошибка авторизации: {e}")
+            logger.error(f"❌ Authorization error: {e}")
             raise
     
     def select_folder(self, folder: str = 'Inbox') -> None:
@@ -65,9 +65,9 @@ class MailCollector:
         """
         try:
             self.mail.select(folder)
-            logger.info(f"📂 Выбрана папка: {folder}")
+            logger.info(f"📂 Folder selected: {folder}")
         except Exception as e:
-            logger.error(f"❌ Ошибка выбора папки '{folder}': {e}")
+            logger.error(f"❌ Folder selection error '{folder}': {e}")
             raise
     
     def get_all_emails(
@@ -90,23 +90,23 @@ class MailCollector:
         """
         self.select_folder(folder)
         
-        # Получаем список ID
+        # Get the list of message IDs in the folder.
         if only_unread:
             email_ids = self.mail.unreadIds()
-            logger.info(f"📬 Найдено непрочитанных писем: {len(email_ids)}")
+            logger.info(f"📬 Unread messages found: {len(email_ids)}")
         else:
             email_ids = self.mail.allIds()
-            logger.info(f"📧 Всего писем в папке '{folder}': {len(email_ids)}")
+            logger.info(f"📧 Total messages in folder '{folder}': {len(email_ids)}")
         
-        # Фильтруем пустые ID
+        # Filter out empty IDs returned by the server.
         email_ids = [eid for eid in email_ids if eid and eid != b'']
         
-        # Ограничиваем количество
+        # Limit how many messages to process when requested (favor the newest ones).
         if limit:
-            email_ids = email_ids[:limit]
-            logger.info(f"📊 Ограничение: обработка {limit} писем")
+            email_ids = email_ids[-limit:]
+            logger.info(f"📊 Limit in effect: processing {len(email_ids)} most recent messages")
         
-        # Собираем письма
+        # Collect and parse the messages.
         emails = []
         for i, email_id in enumerate(email_ids, 1):
             try:
@@ -114,15 +114,15 @@ class MailCollector:
                 emails.append(email_data)
                 
                 if i % 10 == 0:
-                    logger.info(f"⏳ Обработано {i}/{len(email_ids)} писем...")
+                    logger.info(f"⏳ Processed {i}/{len(email_ids)} messages...")
                     
             except Exception as e:
                 id_str = email_id.decode('utf-8') if isinstance(email_id, bytes) else str(email_id)
-                logger.error(f"❌ Ошибка обработки письма {id_str}: {e}")
+                logger.error(f"❌ Message processing error {id_str}: {e}")
                 continue
         
-        logger.info(f"✅ Собрано писем: {len(emails)}")
-        return emails
+        logger.info(f"✅ Collected messages: {len(emails)}")
+        return self._sort_emails_latest_first(emails)
     
     def get_emails_since(
         self, 
@@ -146,12 +146,12 @@ class MailCollector:
         
         if only_unread:
             email_ids = self.mail.unreadIdsSince(days)
-            logger.info(f"📬 Непрочитанных писем за {days} дней: {len(email_ids)}")
+            logger.info(f"📬 Unread messages during the last {days} days: {len(email_ids)}")
         else:
             email_ids = self.mail.allIdsSince(days)
-            logger.info(f"📧 Всего писем за {days} дней: {len(email_ids)}")
+            logger.info(f"📧 Total messages during the last {days} days: {len(email_ids)}")
         
-        # Фильтруем пустые ID
+        # Remove empty IDs before parsing.
         email_ids = [eid for eid in email_ids if eid and eid != b'']
         
         emails = []
@@ -160,10 +160,10 @@ class MailCollector:
                 email_data = self._parse_email(email_id, include_headers=include_headers)
                 emails.append(email_data)
             except Exception as e:
-                logger.error(f"❌ Ошибка: {e}")
+                logger.error(f"❌ Error while parsing message: {e}")
                 continue
         
-        return emails
+        return self._sort_emails_latest_first(emails)
     
     def search_emails(
         self,
@@ -172,7 +172,8 @@ class MailCollector:
         from_pattern: str = '',
         folder: str = 'Inbox',
         days: Optional[int] = None,
-        include_headers: bool = False
+        include_headers: bool = False,
+        limit: Optional[int] = None,
     ) -> List[Dict]:
         """Searches for emails based on patterns.
 
@@ -183,38 +184,44 @@ class MailCollector:
             folder (str): The folder to search in.
             days (Optional[int]): Search in the last N days. None means all time.
             include_headers (bool): If True, includes full email headers in the result.
+            limit (Optional[int]): Maximum number of results to return (newest first).
 
         Returns:
             List[Dict]: A list of found emails.
         """
-        # Получаем письма
-        if days:
-            emails = self.get_emails_since(days, folder, include_headers=include_headers)
-        else:
-            emails = self.get_all_emails(folder, include_headers=include_headers)
-        
-        # Фильтруем
-        filtered = []
-        for email in emails:
-            match = True
-            
-            if subject_pattern:
-                if subject_pattern.lower() not in email['subject'].lower():
-                    match = False
-            
-            if body_pattern:
-                if body_pattern.lower() not in email['body'].lower():
-                    match = False
-            
-            if from_pattern:
-                if from_pattern.lower() not in email['from'].lower():
-                    match = False
-            
-            if match:
-                filtered.append(email)
-        
-        logger.info(f"🔍 Найдено писем по критериям: {len(filtered)}")
-        return filtered
+        self.select_folder(folder)
+
+        def _quote(value: str) -> str:
+            escaped = value.replace('"', '\\"')
+            return f'"{escaped}"'
+
+        criteria: List[str] = ['ALL']
+        if days is not None:
+            criteria.extend(['SINCE', self.mail.since_date(days)])
+        if subject_pattern:
+            criteria.extend(['SUBJECT', _quote(subject_pattern)])
+        if body_pattern:
+            criteria.extend(['BODY', _quote(body_pattern)])
+        if from_pattern:
+            criteria.extend(['FROM', _quote(from_pattern)])
+
+        email_ids = self.mail.searchIds(*criteria)
+        email_ids = [eid for eid in email_ids if eid and eid != b'']
+
+        if limit:
+            email_ids = email_ids[-limit:]
+
+        emails: List[Dict] = []
+        for email_id in email_ids:
+            try:
+                emails.append(self._parse_email(email_id, include_headers=include_headers))
+            except Exception as exc:
+                logger.error(f"❌ Error while parsing message: {exc}")
+                continue
+
+        sorted_filtered = self._sort_emails_latest_first(emails)
+        logger.info(f"🔍 Messages matching criteria: {len(sorted_filtered)}")
+        return sorted_filtered
 
     def _decode_mime_value(self, value: Optional[str]) -> str:
         """Decodes MIME-encoded strings (e.g., attachment names).
@@ -252,7 +259,7 @@ class MailCollector:
             return []
         addresses = []
         for name, email_address in getaddresses([header_value]):
-            # Декодируем MIME-заголовки (=?utf-8?...?=) для корректного отображения имен
+            # Decode MIME headers (=?utf-8?...?=) so names display correctly.
             decoded_name = self._decode_mime_value(name) if name else ''
             
             display = email_address or ''
@@ -349,10 +356,13 @@ class MailCollector:
             if not is_attachment:
                 continue
 
-            # Не декодируем payload для подсчета размера - избегаем загрузки больших файлов в память
-            # Считаем размер закодированных данных (base64) вместо декодирования
+            # Keep the payload encoded to estimate size without loading large files into memory.
+            # Measure the size of the encoded (base64) data instead of decoding it.
             encoded_payload = part.get_payload(decode=False) or ''
-            size_bytes = len(encoded_payload.encode('utf-8') if isinstance(encoded_payload, str) else encoded_payload)
+            if isinstance(encoded_payload, str):
+                size_bytes = len(encoded_payload)
+            else:
+                size_bytes = len(encoded_payload)
             
             attachments.append({
                 'filename': self._decode_mime_value(filename),
@@ -375,6 +385,29 @@ class MailCollector:
             List[Dict[str, str]]: A list of dictionaries, each representing a header.
         """
         return [{'name': name, 'value': str(value)} for name, value in email_message.items()]
+
+    def _email_sort_key(self, email: Dict) -> float:
+        """Returns a sortable timestamp (in seconds) for an email dict."""
+        metadata = email.get('metadata') or {}
+        timestamp = metadata.get('received_timestamp')
+        if timestamp is not None:
+            return float(timestamp)
+        date_iso = email.get('date_iso')
+        if date_iso:
+            try:
+                return datetime.fromisoformat(date_iso).timestamp()
+            except ValueError:
+                pass
+        date_raw = email.get('date')
+        if date_raw:
+            normalized = self._normalize_date(date_raw)
+            if normalized:
+                return normalized.timestamp()
+        return 0.0
+
+    def _sort_emails_latest_first(self, emails: List[Dict]) -> List[Dict]:
+        """Sorts emails so the newest entries align with the mailbox view."""
+        return sorted(emails, key=self._email_sort_key, reverse=True)
 
     def _normalize_date(self, date_raw: Optional[str]) -> Optional[datetime]:
         """Normalizes a raw date string into a timezone-aware datetime object.
@@ -412,22 +445,22 @@ class MailCollector:
         if not sanitized:
             sanitized = fallback
         
-        # Нормализация Unicode (NFD -> NFC) для корректной обработки акцентов
+        # Normalize Unicode (NFD -> NFC) so accented characters stay intact.
         sanitized = unicodedata.normalize('NFC', sanitized)
         
-        # Заменяем пробелы на подчеркивания
+        # Replace whitespace with underscores for portability.
         sanitized = re.sub(r'\s+', '_', sanitized)
         
-        # Более широкий whitelist: оставляем буквы (всех языков), цифры, точки, плюсы, дефисы, подчеркивания
-        # Используем Unicode categories: L (letters), N (numbers)
+        # Broaden the whitelist: keep letters (any language), digits, dots, plus, dash, underscore.
+        # Leverage Unicode categories L (letters) and N (numbers).
         def is_safe_char(c):
             category = unicodedata.category(c)
-            # L* - все буквы, N* - все цифры, плюс разрешённые символы
+            # L* = letter categories, N* = numerical categories, plus the approved symbols.
             return category.startswith('L') or category.startswith('N') or c in '._+-'
         
         sanitized = ''.join(c for c in sanitized if is_safe_char(c))
         
-        # Убираем дефисы/подчеркивания по краям
+        # Trim stray dashes/underscores at the edges.
         sanitized = sanitized.strip('_-') or fallback
         return sanitized[:max_len] or fallback
 
@@ -468,7 +501,7 @@ class MailCollector:
         self.mail.getEmail(email_id)
         email_message = self.mail.mailall()
 
-        # Декодируем ID и подготавливаем вспомогательные данные
+        # Decode the ID string and prepare helper structures.
         id_str = email_id.decode('utf-8') if isinstance(email_id, bytes) else str(email_id)
         attachments = self._extract_attachments(email_message)
         parsed_date = self._normalize_date(self.mail.maildate())
@@ -508,7 +541,7 @@ class MailCollector:
             'metadata': metadata,
         }
 
-        # Включаем заголовки только если явно указано
+        # Include raw headers only when explicitly requested.
         if include_headers:
             result['headers'] = self._collect_headers(email_message)
 
@@ -522,11 +555,13 @@ class MailCollector:
             filepath (str): The path to the output JSON file.
         """
         try:
-            with open(filepath, 'w', encoding='utf-8') as f:
+            target_path = Path(filepath)
+            target_path.parent.mkdir(parents=True, exist_ok=True)
+            with target_path.open('w', encoding='utf-8') as f:
                 json.dump(emails, f, ensure_ascii=False, indent=2)
-            logger.info(f"💾 Письма сохранены в JSON: {filepath}")
+            logger.info(f"💾 Emails saved to JSON: {target_path}")
         except Exception as e:
-            logger.error(f"❌ Ошибка сохранения JSON: {e}")
+            logger.error(f"❌ JSON save error: {e}")
 
     def save_emails_as_json_files(self, emails: List[Dict], output_dir: str = 'output') -> List[Path]:
         """Saves each email to a separate JSON file in the specified directory.
@@ -539,7 +574,7 @@ class MailCollector:
             List[Path]: A list of paths to the saved files.
         """
         if not emails:
-            logger.warning("⚠️  Нет писем для сохранения")
+            logger.warning("⚠️  No emails to save")
             return []
 
         output_path = Path(output_dir)
@@ -550,7 +585,7 @@ class MailCollector:
             filename = self._build_email_filename(email_data)
             file_path = output_path / filename
 
-            # Избегаем перезаписи, добавляем суффикс если файл уже существует
+            # Avoid overwriting files by appending an incremental suffix when needed.
             if file_path.exists():
                 stem = file_path.stem
                 counter = 1
@@ -564,7 +599,7 @@ class MailCollector:
             saved_files.append(file_path)
 
         logger.info(
-            f"💾 Сохранено {len(saved_files)} отдельных JSON-писем в каталог {output_path.resolve()}"
+            f"💾 Saved {len(saved_files)} individual JSON emails to {output_path.resolve()}"
         )
         return saved_files
     
@@ -576,35 +611,42 @@ class MailCollector:
             filepath (str): The path to the output CSV file.
         """
         if not emails:
-            logger.warning("⚠️  Нет писем для сохранения")
+            logger.warning("⚠️  No emails to save")
             return
         
         try:
             with open(filepath, 'w', encoding='utf-8', newline='') as f:
-                # Поля для CSV
+                # CSV fields to persist
                 fields = ['id', 'date', 'from', 'to', 'subject', 'body']
                 writer = csv.DictWriter(f, fieldnames=fields, extrasaction='ignore')
                 
                 writer.writeheader()
                 writer.writerows(emails)
             
-            logger.info(f"💾 Письма сохранены в CSV: {filepath}")
+            logger.info(f"💾 Emails saved to CSV: {filepath}")
         except Exception as e:
-            logger.error(f"❌ Ошибка сохранения CSV: {e}")
+            logger.error(f"❌ CSV save error: {e}")
     
-    def print_summary(self, emails: List[Dict]) -> None:
+    def print_summary(self, emails: List[Dict], verbose: bool = False) -> None:
         """Prints a summary of the collected emails.
 
         Args:
             emails (List[Dict]): A list of emails to summarize.
+            verbose (bool): If True, logs per-message details (use cautiously).
         """
-        print(f"\n{'='*80}")
-        print(f"📊 СВОДКА: Всего писем: {len(emails)}")
-        print(f"{'='*80}\n")
-        
+        logger.info("📊 SUMMARY: total emails: %s", len(emails))
+
+        if not verbose:
+            return
+
+        summary_lines = ["", "=" * 80]
         for i, email in enumerate(emails, 1):
-            print(f"{i}. [{email['date']}]")
-            print(f"   От: {email['from'][:60]}")
-            print(f"   Тема: {email['subject'][:70]}")
-            print(f"   Тело: {email['body'][:100]}...")
-            print()
+            summary_lines.extend([
+                f"{i}. [{email['date']}]",
+                f"   From: {email['from'][:60]}",
+                f"   Subject: {email['subject'][:70]}",
+                f"   Body: {email['body'][:100]}...",
+                "",
+            ])
+
+        logger.info("\n".join(summary_lines))

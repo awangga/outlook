@@ -1,10 +1,10 @@
 import pytest
 from unittest.mock import patch, MagicMock
-from mail_parser.collector import MailCollector
+from outlook_parser.mail_parser.collector import MailCollector
 
 @pytest.fixture
 def mail_collector():
-    with patch('mail_parser.collector.OutlookClient') as mock_client_class:
+    with patch('outlook_parser.mail_parser.collector.OutlookClient') as mock_client_class:
         mock_client_instance = MagicMock()
         mock_client_class.return_value = mock_client_instance
         collector = MailCollector(username='user', password='password')
@@ -19,34 +19,42 @@ def test_get_all_emails(mail_collector):
         assert mock_parse.call_count == 2
 
 def test_search_emails(mail_collector):
-    mock_emails = [
-        {'subject': 'hello world', 'body': 'this is a test', 'from': 'a@a.com'},
-        {'subject': 'another email', 'body': 'another test', 'from': 'b@b.com'},
-        {'subject': 'hello again', 'body': 'yet another test', 'from': 'a@a.com'},
-    ]
-    with patch.object(mail_collector, 'get_all_emails', return_value=mock_emails) as mock_get_all:
-        # Search by subject
-        filtered = mail_collector.search_emails(subject_pattern='hello')
-        assert len(filtered) == 2
-
-        # Search by body
-        filtered = mail_collector.search_emails(body_pattern='yet another')
-        assert len(filtered) == 1
-
-        # Search by sender
-        filtered = mail_collector.search_emails(from_pattern='b@b.com')
-        assert len(filtered) == 1
-
-        # Search by multiple criteria
-        filtered = mail_collector.search_emails(subject_pattern='hello', from_pattern='a@a.com')
-        assert len(filtered) == 2
+    mail_collector.mail.searchIds.return_value = [b'1', b'2', b'3']
+    mail_collector.mail.since_date.return_value = '01-Jan-2024'
+    sample_email = {'subject': 'hello', 'body': 'body', 'from': 'sender'}
+    with patch.object(mail_collector, '_parse_email', return_value=sample_email) as mock_parse:
+        results = mail_collector.search_emails(
+            subject_pattern='hello',
+            body_pattern='body',
+            from_pattern='sender',
+            days=30,
+            limit=2,
+        )
+        assert len(results) == 2
+        mock_parse.assert_called()
+        mail_collector.mail.select.assert_called_with('Inbox')
+        mail_collector.mail.searchIds.assert_called_with(
+            'ALL',
+            'SINCE',
+            '01-Jan-2024',
+            'SUBJECT',
+            '"hello"',
+            'BODY',
+            '"body"',
+            'FROM',
+            '"sender"',
+        )
 
 def test_save_to_json(mail_collector):
-    with patch('builtins.open', new_callable=MagicMock) as mock_open:
-        with patch('json.dump') as mock_json_dump:
-            mail_collector.save_to_json([{'subject': 'test'}], 'test.json')
-            mock_open.assert_called_with('test.json', 'w', encoding='utf-8')
-            assert mock_json_dump.called
+    mock_file = MagicMock()
+    with patch('outlook_parser.mail_parser.collector.Path.open', return_value=mock_file) as mock_open, \
+         patch('outlook_parser.mail_parser.collector.Path.mkdir') as mock_mkdir, \
+         patch('json.dump') as mock_json_dump:
+        mock_file.__enter__.return_value = MagicMock()
+        mail_collector.save_to_json([{'subject': 'test'}], 'output/test.json')
+        mock_mkdir.assert_called()
+        assert mock_open.called
+        assert mock_json_dump.called
 
 def test_get_emails_since(mail_collector):
     mail_collector.mail.allIdsSince.return_value = [b'1', b'2']
