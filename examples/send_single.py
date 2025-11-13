@@ -3,7 +3,7 @@ Example: send a single plain-text email
 
 Simple example showing how to send a one-off plain-text message.
 """
-from mail_parser.sender import MailSender
+from mail_parser.email import MailSender
 
 
 def run():

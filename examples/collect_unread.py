@@ -1,7 +1,7 @@
 """
 Example: collect unread emails and print some fields
 """
-from mail_parser.collector import MailCollector
+from mail_parser.email import MailCollector
 
 try:
     from outlook_parser.utils.logger import log_message  # type: ignore

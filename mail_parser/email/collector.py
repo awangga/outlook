@@ -1,18 +1,14 @@
 from .client import OutlookClient
 import json
 import csv
-import re
 from datetime import datetime, timedelta, timezone
-from email.header import decode_header
-from email.utils import getaddresses, parsedate_to_datetime
+from email.utils import getaddresses
 from pathlib import Path
 from typing import Dict, List, Optional
-import unicodedata
 
-try:
-    from outlook_parser.utils.logger import get_logger  # type: ignore
-except ImportError:  # pragma: no cover
-    from utils.logger import get_logger  # type: ignore
+from ..utils.logger import get_logger
+from ..utils.date_utils import normalize_email_date
+from ..utils.mime_utils import decode_mime_header
 
 logger = get_logger(__name__)
 
@@ -75,7 +71,9 @@ class MailCollector:
         folder: str = 'Inbox',
         limit: Optional[int] = None,
         only_unread: bool = False,
-        include_headers: bool = False
+        include_headers: bool = False,
+        use_html_extractor: bool = False,
+        parse_attachments: bool = False
     ) -> List[Dict]:
         """Gets all emails from a specified folder.
 
@@ -84,6 +82,8 @@ class MailCollector:
             limit (Optional[int]): The maximum number of emails to fetch. None means all.
             only_unread (bool): If True, fetches only unread emails.
             include_headers (bool): If True, includes full email headers in the result.
+            use_html_extractor (bool): If True, uses HTMLExtractor to extract clean text from HTML bodies.
+            parse_attachments (bool): If True, extracts text content from attachments using Docling.
 
         Returns:
             List[Dict]: A list of dictionaries, where each dictionary represents an email.
@@ -110,7 +110,12 @@ class MailCollector:
         emails = []
         for i, email_id in enumerate(email_ids, 1):
             try:
-                email_data = self._parse_email(email_id, include_headers=include_headers)
+                email_data = self._parse_email(
+                    email_id, 
+                    include_headers=include_headers, 
+                    use_html_extractor=use_html_extractor,
+                    parse_attachments=parse_attachments
+                )
                 emails.append(email_data)
                 
                 if i % 10 == 0:
@@ -129,7 +134,9 @@ class MailCollector:
         days: int, 
         folder: str = 'Inbox',
         only_unread: bool = False,
-        include_headers: bool = False
+        include_headers: bool = False,
+        use_html_extractor: bool = False,
+        parse_attachments: bool = False
     ) -> List[Dict]:
         """Gets emails from the last N days.
 
@@ -138,6 +145,8 @@ class MailCollector:
             folder (str): The folder to fetch emails from.
             only_unread (bool): If True, fetches only unread emails.
             include_headers (bool): If True, includes full email headers in the result.
+            use_html_extractor (bool): If True, uses HTMLExtractor to extract clean text from HTML bodies.
+            parse_attachments (bool): If True, extracts text content from attachments using Docling.
 
         Returns:
             List[Dict]: A list of emails.
@@ -157,7 +166,12 @@ class MailCollector:
         emails = []
         for email_id in email_ids:
             try:
-                email_data = self._parse_email(email_id, include_headers=include_headers)
+                email_data = self._parse_email(
+                    email_id, 
+                    include_headers=include_headers, 
+                    use_html_extractor=use_html_extractor,
+                    parse_attachments=parse_attachments
+                )
                 emails.append(email_data)
             except Exception as e:
                 logger.error(f"❌ Error while parsing message: {e}")
@@ -174,6 +188,8 @@ class MailCollector:
         days: Optional[int] = None,
         include_headers: bool = False,
         limit: Optional[int] = None,
+        use_html_extractor: bool = False,
+        parse_attachments: bool = False,
     ) -> List[Dict]:
         """Searches for emails based on patterns.
 
@@ -185,6 +201,8 @@ class MailCollector:
             days (Optional[int]): Search in the last N days. None means all time.
             include_headers (bool): If True, includes full email headers in the result.
             limit (Optional[int]): Maximum number of results to return (newest first).
+            use_html_extractor (bool): If True, uses HTMLExtractor to extract clean text from HTML bodies.
+            parse_attachments (bool): If True, extracts text content from attachments using Docling.
 
         Returns:
             List[Dict]: A list of found emails.
@@ -214,7 +232,12 @@ class MailCollector:
         emails: List[Dict] = []
         for email_id in email_ids:
             try:
-                emails.append(self._parse_email(email_id, include_headers=include_headers))
+                emails.append(self._parse_email(
+                    email_id, 
+                    include_headers=include_headers, 
+                    use_html_extractor=use_html_extractor,
+                    parse_attachments=parse_attachments
+                ))
             except Exception as exc:
                 logger.error(f"❌ Error while parsing message: {exc}")
                 continue
@@ -232,19 +255,7 @@ class MailCollector:
         Returns:
             str: The decoded string.
         """
-        if not value:
-            return ''
-        decoded = decode_header(value)
-        parts = []
-        for content, encoding in decoded:
-            if isinstance(content, bytes):
-                try:
-                    parts.append(content.decode(encoding or 'utf-8', errors='ignore'))
-                except LookupError:
-                    parts.append(content.decode('utf-8', errors='ignore'))
-            else:
-                parts.append(content)
-        return ''.join(parts)
+        return decode_mime_header(value)
 
     def _parse_addresses(self, header_value: Optional[str]) -> List[Dict[str, str]]:
         """Parses a header string into a structured list of addresses.
@@ -255,24 +266,8 @@ class MailCollector:
         Returns:
             List[Dict[str, str]]: A list of dictionaries, each representing an address.
         """
-        if not header_value:
-            return []
-        addresses = []
-        for name, email_address in getaddresses([header_value]):
-            # Decode MIME headers (=?utf-8?...?=) so names display correctly.
-            decoded_name = self._decode_mime_value(name) if name else ''
-            
-            display = email_address or ''
-            if decoded_name and email_address:
-                display = f"{decoded_name} <{email_address}>"
-            elif decoded_name:
-                display = decoded_name
-            addresses.append({
-                'name': decoded_name,
-                'email': email_address or '',
-                'display': display
-            })
-        return addresses
+        from ..utils.mime_utils import parse_email_addresses
+        return parse_email_addresses(header_value, decode_names=True)
 
     def _decode_part_payload(self, part) -> str:
         """Decodes the payload of an email part.
@@ -295,11 +290,12 @@ class MailCollector:
                 return payload.decode('utf-8', errors='ignore')
         return str(payload)
 
-    def _extract_body_content(self, email_message) -> str:
+    def _extract_body_content(self, email_message, use_html_extractor: bool = False) -> str:
         """Extracts the body content, prioritizing plain text over HTML.
 
         Args:
             email_message: The email message object.
+            use_html_extractor: If True, use HTMLExtractor for HTML bodies to get clean text.
 
         Returns:
             str: The extracted body content.
@@ -334,7 +330,14 @@ class MailCollector:
         if plain_parts:
             return '\n'.join(filter(None, plain_parts)).strip()
         if html_parts:
-            return '\n'.join(filter(None, html_parts)).strip()
+            html_body = '\n'.join(filter(None, html_parts)).strip()
+            if use_html_extractor:
+                try:
+                    from mail_parser.parsing.html_extractor import extract_text_from_html
+                    return extract_text_from_html(html_body)
+                except Exception as e:
+                    logger.debug(f"Failed to use HTMLExtractor: {e}, returning raw HTML")
+            return html_body
 
         fallback = self.mail.mailbody() or ''
         return fallback.strip()
@@ -374,17 +377,81 @@ class MailCollector:
             })
 
         return attachments
+    
+    def _enrich_attachments_with_content(
+        self, 
+        email_message, 
+        attachments: List[Dict[str, object]]
+    ) -> List[Dict[str, object]]:
+        """Enrich attachment metadata with extracted text content using Docling.
+        
+        Args:
+            email_message: The email message object
+            attachments: List of attachment metadata dictionaries
+            
+        Returns:
+            List of attachment dictionaries with added 'extracted_text' field
+        """
+        from ..parsing.attachment_parser import extract_attachment_text
+        
+        enriched = []
+        for attachment in attachments:
+            # Try to extract attachment data from email message
+            filename = attachment.get('filename', '')
+            content_type = attachment.get('content_type', '')
+            
+            # Find the corresponding part in email message
+            attachment_data = None
+            for part in email_message.walk():
+                part_filename = part.get_filename()
+                if part_filename and self._decode_mime_value(part_filename) == filename:
+                    try:
+                        attachment_data = part.get_payload(decode=True)
+                        break
+                    except Exception as e:
+                        logger.debug(f"Failed to decode attachment {filename}: {e}")
+                        break
+            
+            if attachment_data:
+                # Extract text using Docling
+                extracted_text = extract_attachment_text(
+                    attachment_data=attachment_data,
+                    filename=filename,
+                    content_type=content_type,
+                    use_docling=True,
+                    max_text_length=10000  # Limit to 10KB per attachment
+                )
+                
+                if extracted_text:
+                    attachment['extracted_text'] = extracted_text
+                    attachment['text_extracted'] = True
+                else:
+                    attachment['text_extracted'] = False
+            else:
+                attachment['text_extracted'] = False
+            
+            enriched.append(attachment)
+        
+        return enriched
 
-    def _collect_headers(self, email_message) -> List[Dict[str, str]]:
+    def _collect_headers(self, email_message) -> Dict[str, str]:
         """Collects all headers from an email message.
 
         Args:
             email_message: The email message object.
 
         Returns:
-            List[Dict[str, str]]: A list of dictionaries, each representing a header.
+            Dict[str, str]: A dictionary mapping header names to values.
+                           For multiple headers with the same name, values are joined with commas.
         """
-        return [{'name': name, 'value': str(value)} for name, value in email_message.items()]
+        headers = {}
+        for name, value in email_message.items():
+            # Handle multiple headers with the same name
+            if name in headers:
+                headers[name] = f"{headers[name]}, {str(value)}"
+            else:
+                headers[name] = str(value)
+        return headers
 
     def _email_sort_key(self, email: Dict) -> float:
         """Returns a sortable timestamp (in seconds) for an email dict."""
@@ -418,20 +485,13 @@ class MailCollector:
         Returns:
             Optional[datetime]: A timezone-aware datetime object, or None if parsing fails.
         """
-        if not date_raw:
-            return None
-        try:
-            parsed = parsedate_to_datetime(date_raw)
-            if parsed and parsed.tzinfo is None:
-                parsed = parsed.replace(tzinfo=timezone.utc)
-            return parsed
-        except Exception:
-            return None
+        return normalize_email_date(date_raw)
 
     def _sanitize_filename_component(self, text: str, fallback: str, max_len: int) -> str:
         """Sanitizes a string to be used as a filename component.
 
         This function supports international characters.
+        Uses the utility function from utils.mime_utils.
 
         Args:
             text (str): The string to sanitize.
@@ -441,28 +501,8 @@ class MailCollector:
         Returns:
             str: The sanitized string.
         """
-        sanitized = (text or '').strip()
-        if not sanitized:
-            sanitized = fallback
-        
-        # Normalize Unicode (NFD -> NFC) so accented characters stay intact.
-        sanitized = unicodedata.normalize('NFC', sanitized)
-        
-        # Replace whitespace with underscores for portability.
-        sanitized = re.sub(r'\s+', '_', sanitized)
-        
-        # Broaden the whitelist: keep letters (any language), digits, dots, plus, dash, underscore.
-        # Leverage Unicode categories L (letters) and N (numbers).
-        def is_safe_char(c):
-            category = unicodedata.category(c)
-            # L* = letter categories, N* = numerical categories, plus the approved symbols.
-            return category.startswith('L') or category.startswith('N') or c in '._+-'
-        
-        sanitized = ''.join(c for c in sanitized if is_safe_char(c))
-        
-        # Trim stray dashes/underscores at the edges.
-        sanitized = sanitized.strip('_-') or fallback
-        return sanitized[:max_len] or fallback
+        from ..utils.mime_utils import sanitize_filename
+        return sanitize_filename(text, fallback=fallback, max_len=max_len)
 
     def _build_email_filename(self, email_data: Dict) -> str:
         """Builds a safe filename for an email.
@@ -488,12 +528,20 @@ class MailCollector:
 
         return f"{subject_fragment}__{date_fragment}__{id_fragment}.json"
     
-    def _parse_email(self, email_id: bytes, include_headers: bool = False) -> Dict:
+    def _parse_email(
+        self, 
+        email_id: bytes, 
+        include_headers: bool = False, 
+        use_html_extractor: bool = False,
+        parse_attachments: bool = False
+    ) -> Dict:
         """Parses a single email into a dictionary.
 
         Args:
             email_id (bytes): The ID of the email to parse.
             include_headers (bool): If True, includes full email headers in the result.
+            use_html_extractor (bool): If True, uses HTMLExtractor to extract clean text from HTML bodies.
+            parse_attachments (bool): If True, extracts text content from attachments using Docling.
 
         Returns:
             Dict: A dictionary containing the parsed email data.
@@ -506,7 +554,11 @@ class MailCollector:
         attachments = self._extract_attachments(email_message)
         parsed_date = self._normalize_date(self.mail.maildate())
         raw_email = getattr(self.mail, 'raw_email', b'') or b''
-        body_content = self._extract_body_content(email_message)
+        body_content = self._extract_body_content(email_message, use_html_extractor=use_html_extractor)
+        
+        # Extract attachment content if requested
+        if parse_attachments and attachments:
+            attachments = self._enrich_attachments_with_content(email_message, attachments)
 
         metadata = {
             'message_id': email_message.get('Message-ID', ''),
@@ -542,6 +594,7 @@ class MailCollector:
         }
 
         # Include raw headers only when explicitly requested.
+        # Headers are returned as a dict for compatibility with EmailClassifier
         if include_headers:
             result['headers'] = self._collect_headers(email_message)
 
@@ -615,6 +668,10 @@ class MailCollector:
             return
         
         try:
+            # Create parent directories if they don't exist (mirroring save_to_json)
+            target_path = Path(filepath)
+            target_path.parent.mkdir(parents=True, exist_ok=True)
+            
             with open(filepath, 'w', encoding='utf-8', newline='') as f:
                 # CSV fields to persist
                 fields = ['id', 'date', 'from', 'to', 'subject', 'body']

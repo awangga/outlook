@@ -4,7 +4,7 @@ Example: collect emails from last N days
 Collect emails from a given number of days (default in this example: 7)
 and print a short summary. Replace credentials before running.
 """
-from mail_parser.collector import MailCollector
+from mail_parser.email import MailCollector
 
 
 def run():

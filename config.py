@@ -40,3 +40,32 @@ email_user: Optional[str] = os.getenv("EMAIL_USER")
 
 #: The password for the email account.
 email_password: Optional[str] = os.getenv("EMAIL_PASSWORD")
+
+# Telegram Bot Configuration
+#: Telegram bot token (extract from bot URL)
+telegram_bot_token: Optional[str] = os.getenv("TELEGRAM_BOT_TOKEN")
+
+#: Telegram chat/channel ID where messages will be sent
+telegram_chat_id: Optional[str] = os.getenv("TELEGRAM_CHAT_ID")
+
+
+def validate_config() -> None:
+    """Validate that required configuration is present.
+    
+    Raises:
+        ValueError: If required configuration is missing.
+    """
+    errors = []
+    
+    if not imap_server:
+        errors.append("IMAP_SERVER is not set in .env file")
+    if not smtp_server:
+        errors.append("SMTP_SERVER is not set in .env file")
+    if not email_user:
+        errors.append("EMAIL_USER is not set in .env file")
+    if not email_password:
+        errors.append("EMAIL_PASSWORD is not set in .env file")
+    
+    if errors:
+        error_msg = "Configuration errors:\n" + "\n".join(f"  - {e}" for e in errors)
+        raise ValueError(error_msg)

@@ -4,7 +4,7 @@ Example: send an HTML email
 Shows how to send a simple HTML-formatted message. Replace credentials
 and recipient address before running.
 """
-from mail_parser.sender import MailSender
+from mail_parser.email import MailSender
 
 
 def run():

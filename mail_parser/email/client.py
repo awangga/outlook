@@ -9,10 +9,13 @@ from contextlib import contextmanager
 import base64
 try:  # Prefer absolute import when available (installed package scenario)
     from outlook_parser import config  # type: ignore
-    from outlook_parser.utils.logger import get_logger  # type: ignore
+    from mail_parser.utils.logger import get_logger  # type: ignore
 except ImportError:  # pragma: no cover - fallback for local execution/tests
     import config  # type: ignore
-    from utils.logger import get_logger  # type: ignore
+    try:
+        from mail_parser.utils.logger import get_logger  # type: ignore
+    except ImportError:
+        from utils.logger import get_logger  # type: ignore
 
 
 logger = get_logger(__name__)
@@ -327,15 +330,17 @@ class OutlookClient:
 
         Args:
             ids (list): A list of email IDs to search through.
-            word (str): The word to search for in the email body.
+            word (str): The word to search for in the email body (case-insensitive).
 
         Returns:
             list: A list of email IDs that contain the specified word in their body.
         """
+        # Normalize the search word once for case-insensitive matching
+        needle = word.lower()
         stack = []
         for id in ids:
             self.getEmail(id)
-            if word in self.mailbody().lower():
+            if needle in self.mailbody().lower():
                 stack.append(id)
         return stack
 
@@ -471,7 +476,13 @@ class OutlookClient:
                 # Capture ONLY text/plain segments (ignore text/html).
                 if content_type == "text/plain":
                     try:
-                        plain_parts.append(part.get_payload(decode=True).decode('utf-8', errors='ignore'))
+                        payload = part.get_payload(decode=True)
+                        if isinstance(payload, bytes):
+                            # Use declared charset or default to utf-8
+                            charset = part.get_content_charset() or 'utf-8'
+                            plain_parts.append(payload.decode(charset, errors='ignore'))
+                        else:
+                            plain_parts.append(str(payload))
                     except:
                         plain_parts.append(str(part.get_payload()))
             
@@ -486,7 +497,9 @@ class OutlookClient:
             try:
                 payload = self.email_message.get_payload(decode=True)
                 if isinstance(payload, bytes):
-                    return payload.decode('utf-8', errors='ignore')
+                    # Use declared charset or default to utf-8
+                    charset = self.email_message.get_content_charset() or 'utf-8'
+                    return payload.decode(charset, errors='ignore')
                 return str(payload)
             except:
                 return str(self.email_message.get_payload())
@@ -516,7 +529,13 @@ class OutlookClient:
                 # Collect ONLY text/html segments.
                 if content_type == "text/html":
                     try:
-                        html_parts.append(part.get_payload(decode=True).decode('utf-8', errors='ignore'))
+                        payload = part.get_payload(decode=True)
+                        if isinstance(payload, bytes):
+                            # Use declared charset or default to utf-8
+                            charset = part.get_content_charset() or 'utf-8'
+                            html_parts.append(payload.decode(charset, errors='ignore'))
+                        else:
+                            html_parts.append(str(payload))
                     except:
                         html_parts.append(str(part.get_payload()))
             
@@ -530,10 +549,47 @@ class OutlookClient:
             try:
                 payload = self.email_message.get_payload(decode=True)
                 if isinstance(payload, bytes):
-                    return payload.decode('utf-8', errors='ignore')
+                    # Use declared charset or default to utf-8
+                    charset = self.email_message.get_content_charset() or 'utf-8'
+                    return payload.decode(charset, errors='ignore')
                 return str(payload)
             except:
                 return str(self.email_message.get_payload())
+
+    def mailbody_extracted(self, **kwargs):
+        """Extracts clean text from HTML email body using HTMLExtractor.
+        
+        This method extracts the HTML body and then uses HTMLExtractor to get
+        clean, readable text with email-specific optimizations (removes tracking
+        pixels, hidden elements, preserves list structure).
+        
+        Args:
+            **kwargs: Additional arguments passed to HTMLExtractor config:
+                - remove_hidden_elements: bool (default: True)
+                - remove_tracking_pixels: bool (default: True)
+                - preserve_list_structure: bool (default: True)
+                - collapse_whitespace: bool (default: True)
+        
+        Returns:
+            str: Clean extracted text from HTML body. Falls back to plain text
+                 body if no HTML is found.
+        """
+        try:
+            from mail_parser.email.html_extractor import extract_text_from_html
+        except ImportError as e:
+            logger.warning(f"HTMLExtractor not available: {e}, falling back to plain text")
+            return self.mailbody()
+        
+        html_body = self.mailbody_html()
+        if html_body:
+            try:
+                return extract_text_from_html(html_body, **kwargs)
+            except Exception as e:
+                logger.warning(f"Failed to extract text from HTML: {e}, falling back to plain text")
+                return self.mailbody()
+        
+        # Fallback to plain text if no HTML
+        return self.mailbody()
 
     def mailsubject(self):
         """Decodes the email subject from MIME-encoded format.

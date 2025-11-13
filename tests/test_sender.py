@@ -1,10 +1,10 @@
 import pytest
 from unittest.mock import patch, MagicMock
-from outlook_parser.mail_parser.sender import MailSender
+from mail_parser.email import MailSender
 
 @pytest.fixture
 def mail_sender():
-    with patch('outlook_parser.mail_parser.sender.OutlookClient') as mock_client_class:
+    with patch('mail_parser.email.sender.OutlookClient') as mock_client_class:
         mock_client_instance = MagicMock()
         mock_client_class.return_value = mock_client_instance
         sender = MailSender(username='user', password='password')

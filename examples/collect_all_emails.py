@@ -5,7 +5,7 @@ This script demonstrates collecting recent emails, printing a summary, and
 saving results to JSON and CSV files. Replace the placeholder credentials
 before running.
 """
-from mail_parser.collector import MailCollector
+from mail_parser.email import MailCollector
 
 
 def run():

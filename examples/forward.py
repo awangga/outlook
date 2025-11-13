@@ -5,8 +5,7 @@ Searches for recent emails that match a subject pattern and forwards them
 to a specified recipient. Replace credentials and recipient address before
 using in production.
 """
-from mail_parser.collector import MailCollector
-from mail_parser.sender import MailSender
+from mail_parser.email import MailCollector, MailSender
 
 
 def run():

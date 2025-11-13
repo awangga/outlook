@@ -1,11 +1,11 @@
 import pytest
 from unittest.mock import patch, MagicMock
-from outlook_parser.mail_parser.client import OutlookClient
+from mail_parser.email import OutlookClient
 
 @pytest.fixture
 def mock_mail_client():
-    with patch('outlook_parser.mail_parser.client.imaplib.IMAP4_SSL') as mock_imap_class, \
-         patch('outlook_parser.mail_parser.client.smtplib.SMTP') as mock_smtp_class:
+    with patch('mail_parser.email.client.imaplib.IMAP4_SSL') as mock_imap_class, \
+         patch('mail_parser.email.client.smtplib.SMTP') as mock_smtp_class:
 
         mock_imap_instance = MagicMock()
         mock_smtp_instance = MagicMock()

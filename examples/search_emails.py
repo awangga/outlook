@@ -4,7 +4,7 @@ Example: search emails by subject pattern
 Demonstrates how to search the inbox for messages whose subject matches
 the provided pattern.
 """
-from mail_parser.collector import MailCollector
+from mail_parser.email import MailCollector
 
 try:
     from outlook_parser.utils.logger import log_message  # type: ignore

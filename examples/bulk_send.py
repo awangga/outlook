@@ -4,7 +4,7 @@ Example: bulk send to multiple recipients
 This example shows how to send the same message to multiple recipients using
 the project's MailSender. Replace the placeholder credentials before running.
 """
-from mail_parser.sender import MailSender
+from mail_parser.email import MailSender
 
 try:
     from outlook_parser.utils.logger import log_message  # type: ignore

@@ -2,9 +2,12 @@ from .client import OutlookClient
 from typing import Dict, List
 
 try:
-    from outlook_parser.utils.logger import get_logger  # type: ignore
+    from mail_parser.utils.logger import get_logger  # type: ignore
 except ImportError:  # pragma: no cover
-    from utils.logger import get_logger  # type: ignore
+    try:
+        from outlook_parser.utils.logger import get_logger  # type: ignore
+    except ImportError:
+        from utils.logger import get_logger  # type: ignore
 
 logger = get_logger(__name__)
 

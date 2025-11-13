@@ -5,10 +5,11 @@ This example collects simple statistics for recent emails and sends an
 HTML report by email. Replace placeholders with real credentials and
 recipients before use.
 """
-from mail_parser.collector import MailCollector
-from mail_parser.sender import MailSender
+from mail_parser.email import MailCollector, MailSender
 from datetime import datetime
-from outlook_parser.logger import logger
+import logging
+
+logger = logging.getLogger(__name__)
 
 
 def run():
