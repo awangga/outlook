@@ -1,158 +1,126 @@
-# Python Outlook (Microsoft email service) Library
-Python Library to read email from live, hotmail, outlook or any microsoft email service, just dowload to yout python script folder. This library using Imaplib python to read email with IMAP protocol.
-## Prerequisite Libraries
-Please make sure you have these libraries installed on your system first before running this code:
- * email
- * imaplib
- * smtplib
- * datetime
+# Mail Parser
 
-then rename config.py.sample to config.py and edit comment in config.py file
- 
-## Examples
-### To get latest Unread Message in inbox:
-```py
-import outlook
-mail = outlook.Outlook()
-mail.login('emailaccount@live.com','yourpassword')
-mail.inbox()
-print mail.unread()
+This repository provides a set of Python scripts for interacting with email accounts, specifically designed for Outlook Web Access. It includes functionalities for collecting, parsing, and sending emails, making it a versatile tool for automating email-related tasks.
+
+## Features
+
+- **Email Collection**: Fetches emails from an Outlook account, with options to filter by date, folder, and read/unread status.
+- **Email Parsing**: Parses raw email data into a structured format, extracting key information such as sender, recipient, subject, body, and attachments.
+- **Email Sending**: Sends individual and bulk emails, with support for HTML content.
+- **Flexible Storage**: Saves collected emails to JSON or CSV files for further analysis.
+- **High-Level Abstractions**: Offers easy-to-use classes for managing email interactions without delving into the complexities of IMAP and SMTP protocols.
+
+## Getting Started
+
+These instructions will get you a copy of the project up and running on your local machine for development and testing purposes.
+
+### Prerequisites
+
+- Python 3.7 or higher
+- An Outlook email account
+
+### Installation
+
+1. **Clone the repository:**
+
+   ```bash
+   git clone https://github.com/your-username/mail-parser.git
+   cd mail-parser
+   ```
+
+2. **Create a virtual environment:**
+
+   ```bash
+   python -m venv venv
+   source venv/bin/activate  # On Windows, use `venv\Scripts\activate`
+   ```
+
+3. **Install the required dependencies:**
+
+   ```bash
+   pip install -r requirements.txt
+   ```
+
+4. **Configure your environment variables:**
+
+   Create a `.env` file in the root of the project and add the following variables:
+
+   ```env
+   IMAP_SERVER=your-imap-server.com
+   IMAP_PORT=993
+   SMTP_SERVER=your-smtp-server.com
+   SMTP_PORT=587
+   EMAIL_USER=your-email@example.com
+   EMAIL_PASSWORD=your-password
+   ```
+
+   Replace the placeholder values with your actual email account details.
+
+## Usage
+
+The repository is structured into two main modules: `MailCollector` and `MailSender`. Below are some examples of how to use them.
+
+### Collecting Emails
+
+The `MailCollector` class provides methods to fetch and parse emails from your account.
+
+```python
+from mail_parser.collector import MailCollector
+
+# Initialize the collector with your credentials
+collector = MailCollector(username="your-email@example.com", password="your-password")
+
+# Get all emails from the Inbox
+all_emails = collector.get_all_emails(folder='Inbox', limit=50)
+
+# Get unread emails from the last 7 days
+unread_emails = collector.get_emails_since(days=7, only_unread=True)
+
+# Save the collected emails to a JSON file
+collector.save_to_json(all_emails, 'all_emails.json')
 ```
 
-### To get latest Unread Message in Junk:
-```py
-import outlook
-mail = outlook.Outlook()
-mail.login('emailaccount@live.com','yourpassword')
-mail.junk()
-print mail.unread()
+### Sending Emails
+
+The `MailSender` class allows you to send emails.
+
+```python
+from mail_parser.sender import MailSender
+
+# Initialize the sender with your credentials
+sender = MailSender(username="your-email@example.com", password="your-password")
+
+# Send a single email
+sender.send_email(
+    to="recipient@example.com",
+    subject="Hello from Mail Sender",
+    body="This is a test email."
+)
+
+# Send bulk emails
+recipients = ["user1@example.com", "user2@example.com"]
+sender.send_bulk_emails(
+    recipients=recipients,
+    subject="Bulk Email Test",
+    body="This is a test email sent to multiple recipients."
+)
 ```
 
-Use `mail.select(folder)` to switch to folders other than `inbox, `junk`.
-### Retrive email element:
-```py
-print mail.mailbody()
-print mail.mailsubject()
-print mail.mailfrom()
-print mail.mailto()
-```
+## Project Structure
 
-### To send Message:
-```py
-import outlook
-mail = outlook.Outlook()
-mail.login('emailaccount@live.com','yourpassword')
-mail.sendEmail('recipient@email.com','subject','message body')
-```
+- `mail_parser/`: Contains the core modules for email handling.
+  - `client.py`: A low-level client for IMAP and SMTP communication.
+  - `collector.py`: A high-level class for collecting and parsing emails.
+  - `sender.py`: A high-level class for sending emails.
+- `config.py`: Loads and manages environment variables.
+- `requirements.txt`: Lists the Python dependencies for the project.
+- `.env.example`: An example file for environment variables.
+- `main.ipynb`: A Jupyter Notebook with usage examples.
 
-### To check Credentials:
-```py
-import outlook
-mail = outlook.Outlook()
-mail.checkLogin()
-```
+## Contributing
 
-### Reading e-mails from Outlook with Python through MAPI and get email with word 'skype id':
-```py
-import Skype4Py
-import outlook
-import time
-import config
-import parser
+Contributions are welcome! If you have any ideas, suggestions, or bug reports, please open an issue or submit a pull request.
 
-skype = Skype4Py.Skype()
-skype.Attach()
+## License
 
-def checkingFolder(folder):
-	mail = outlook.Outlook()
-	mail.login(config.outlook_email,config.outlook_password)
-	mail.readOnly(folder)
-	print "  Looking Up "+folder
-	try:
-		unread_ids_today = mail.unreadIdsToday()
-		print "   unread email ids today : "
-		print unread_ids_today
-		unread_ids_with_word = mail.getIdswithWord(unread_ids_today,'skype id')
-		print "   unread email ids with word Skype ID today : "
-		print unread_ids_with_word
-	except:
-		print config.nomail
-	#fetch Inbox folder
-	mail = outlook.Outlook()
-	mail.login(config.outlook_email,config.outlook_password)
-	mail.select(folder)
-	try:
-		for id_w_word in unread_ids_with_word:
-			mail.getEmail(id_w_word)
-			subject = mail.mailsubject()
-			message = mail.mailbody()
-			skypeidarr = parser.getSkype(message)
-			print subject
-			print skypeidarr
-			i = 0
-			while i < len(skypeidarr):
-				skype.SendMessage(skypeidarr[i],config.intromsg+subject+"\r\n with Content : \r\n"+message)
-				i += 1
-			config.success()
-			print "  sending reply message..."
-			print "  to :"+mail.mailfrom().split('>')[0].split('<')[1]
-			print "  subject : "+subject
-			print "  content : "+config.replymessage
-			mail.sendEmail(mail.mailfrom().split('>')[0].split('<')[1],"Re : "+subject,config.replymessage)
-			time.sleep(10)
-	except:
-		print config.noword
-		time.sleep(10)
-		
-while True:
-	#checking ids in Inbox Folder
-	print config.checkinbox
-	checkingFolder('Inbox')
-	#checking Junk Folder
-	print config.checkjunk
-	checkingFolder('Junk')
-	
-```
-
-### Forward zoom recording email to recipients a mailing list:
-Use `fwd_zoom.py`. The class `OutlookMailForwarder` defined there has the capability to filter messages based on the
-received time (a time window from now -- in hours), and to do string search in email subject and body. Additionaly,
-a filter can be defined to change the body before sending the email. For example, in `fwd_zoom.py`:
-
-```py
-def filter_zoom_mailbody(mailbody):
-    ''' Returns the link to share. This filters out other info in the email such as the host-only link'''
-    m = re.search(r'Share recording with viewers:<br>\s*(.*)\b', mailbody)
-    return m.group(1)
-```
-
-To run, you can either define your `email[space]password` in `.cred` or giveemail/password in stdin upon prompt.
-NOTE: Do not forget to `chmod 400 ./.cred` if the former method is used.
-
-Example 1: With existing `.cred` with contents `test@example.com mypassword` and a small time window:
-```
-./fwd_zoom.py
-How many hours to llok back?1
-(' > Signed in as test@example.com', ['LOGIN completed.'])
-looking up pattern in 3/3 most recent emails in folder zoom
-1 items match subject_pattern
-1 items match subject_pattern and body_pattern
-skipping email_id 213 because its timedelta 6:31:25.556269 is greater than 1 hours
-```
-
-Example 2: without a `.cred` file and a large-enough time window:
-```
-./fwd_zoom.py
-Outlook email:test@example.com
-Outlook Password:
-How many hours to look back?10
-(' > Signed in as test@example.com', ['LOGIN completed.'])
-looking up pattern in 3/3 most recent emails in folder zoom
-1 items match subject_pattern
-1 items match subject_pattern and body_pattern
-email_id 213 is within range (6:45:22.572372 < 10:00:00)
-maillsubject to send: Cloud Recording - Zoom Meeting is now available Tue, 12 Nov 2019 16:51:48 +0000
-mailbody to send: https://test.zoom.us/recording/share/4abdcsefkHergre45grdgDdafdefMWd
-   Sending email...
-   email sent.
-```
+This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
